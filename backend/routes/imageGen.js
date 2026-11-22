@@ -8,6 +8,24 @@ const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
+// ── 투명 배경 설정 (되돌리기: Railway 환경변수 IMAGEGEN_TRANSPARENT=false) ──
+const TRANSPARENT = process.env.IMAGEGEN_TRANSPARENT !== 'false';
+// 투명 배경은 gpt-image-2.5 계열에서 지원 (gpt-image-2는 미지원 가능성). 모델은 환경변수로 교체 가능
+const IMAGE_MODEL = process.env.IMAGEGEN_MODEL || (TRANSPARENT ? 'gpt-image-2.5-flare' : 'gpt-image-2');
+
+// 투명 모드일 때 프롬프트의 흰 배경 지시를 제거하고 투명 지시로 교체
+function applyBackground(prompt) {
+  if (!TRANSPARENT) return prompt;
+  const cleaned = prompt.replace(/^White background\.\s*$/gim, '').trim();
+  return `${cleaned}\n\nBackground: fully transparent, subject only (no background, no backdrop, no frame).`;
+}
+
+function imageParams(extra) {
+  const params = { model: IMAGE_MODEL, n: 1, output_format: 'png', ...extra };
+  if (TRANSPARENT) params.background = 'transparent';
+  return params;
+}
+
 const ALLOWED_EMAILS = ['drbalance@naver.com'];
 
 function privateOnly(req, res, next) {
@@ -55,23 +73,14 @@ router.post(
 
         if (hasRefImage) {
           const refFile = bufferToFile(req.file.buffer, req.file.originalname, req.file.mimetype);
-          const response = await openai.images.edit({
-            model: 'gpt-image-2',
-            image: refFile,
-            prompt: prompt.trim(),
-            n: 1,
-            size,
-            quality,
-          });
+          const response = await openai.images.edit(
+            imageParams({ image: refFile, prompt: applyBackground(prompt.trim()), size, quality }),
+          );
           b64 = response.data[0].b64_json;
         } else {
-          const response = await openai.images.generate({
-            model: 'gpt-image-2',
-            prompt: prompt.trim(),
-            n: 1,
-            size,
-            quality,
-          });
+          const response = await openai.images.generate(
+            imageParams({ prompt: applyBackground(prompt.trim()), size, quality }),
+          );
           b64 = response.data[0].b64_json;
         }
 
