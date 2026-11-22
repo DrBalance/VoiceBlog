@@ -13,16 +13,20 @@ const TRANSPARENT = process.env.IMAGEGEN_TRANSPARENT !== 'false';
 // 투명 배경은 gpt-image-2.5 계열에서 지원 (gpt-image-2는 미지원 가능성). 모델은 환경변수로 교체 가능
 const IMAGE_MODEL = process.env.IMAGEGEN_MODEL || (TRANSPARENT ? 'gpt-image-2.5-flare' : 'gpt-image-2');
 
-// 투명 모드일 때 프롬프트의 흰 배경 지시를 제거하고 투명 지시로 교체
-function applyBackground(prompt) {
+// 배경 처리: 기본은 투명, 사용자가 '흰 배경'을 선택하면 불투명(흰색)으로 생성
+// transparent=true → 투명 / false → 흰 배경(2.5 모델에서는 opaque 명시)
+function applyBackground(prompt, transparent) {
   if (!TRANSPARENT) return prompt;
-  const cleaned = prompt.replace(/^White background\.\s*$/gim, '').trim();
-  return `${cleaned}\n\nBackground: fully transparent, subject only (no background, no backdrop, no frame).`;
+  if (transparent) {
+    const cleaned = prompt.replace(/^White background\.\s*$/gim, '').trim();
+    return `${cleaned}\n\nBackground: fully transparent, subject only (no background, no backdrop, no frame).`;
+  }
+  return /white background/i.test(prompt) ? prompt : `${prompt}\n\nWhite background.`;
 }
 
-function imageParams(extra) {
+function imageParams(extra, transparent) {
   const params = { model: IMAGE_MODEL, n: 1, output_format: 'png', ...extra };
-  if (TRANSPARENT) params.background = 'transparent';
+  if (TRANSPARENT) params.background = transparent ? 'transparent' : 'opaque';
   return params;
 }
 
@@ -85,13 +89,14 @@ router.post(
   privateOnly,
   upload.single('refImage'),
   async (req, res, next) => {
-    const { prompt, count = 1, size = '1024x1024', quality = 'medium', scene, korText } = req.body;
+    const { prompt, count = 1, size = '1024x1024', quality = 'medium', scene, korText, whiteBg } = req.body;
 
     if (!prompt || prompt.trim().length === 0) {
       return res.status(400).json({ error: 'prompt가 필요합니다.' });
     }
 
     const safeCount = Math.min(Math.max(parseInt(count) || 1, 1), 4);
+    const transparent = whiteBg !== 'true' && whiteBg !== true; // 기본: 투명
 
     try {
       // 참조 이미지: 이번에 직접 올린 파일 > 저장된 스타일 이미지
@@ -111,12 +116,12 @@ router.post(
         if (hasRefImage) {
           const refFile = bufferToFile(refImage.buffer, refImage.originalname, refImage.mimetype);
           const response = await openai.images.edit(
-            imageParams({ image: refFile, prompt: applyBackground(finalPrompt), size, quality }),
+            imageParams({ image: refFile, prompt: applyBackground(finalPrompt, transparent), size, quality }, transparent),
           );
           b64 = response.data[0].b64_json;
         } else {
           const response = await openai.images.generate(
-            imageParams({ prompt: applyBackground(finalPrompt), size, quality }),
+            imageParams({ prompt: applyBackground(finalPrompt, transparent), size, quality }, transparent),
           );
           b64 = response.data[0].b64_json;
         }

@@ -233,7 +233,7 @@ export async function deleteSignature(sigId) {
 
 // ─── 카드뉴스 이미지 생성 (ImageGen) ─────────────────
 
-export async function generateCardImage({ prompt, count, size, quality, scene, korText, refImageFile }) {
+export async function generateCardImage({ prompt, count, size, quality, scene, korText, refImageFile, whiteBg }) {
   const headers = await getAuthHeader()
   const formData = new FormData()
   formData.append('prompt', prompt)
@@ -243,6 +243,7 @@ export async function generateCardImage({ prompt, count, size, quality, scene, k
   if (scene)        formData.append('scene', scene)
   if (korText)      formData.append('korText', korText)
   if (refImageFile) formData.append('refImage', refImageFile)
+  formData.append('whiteBg', whiteBg ? 'true' : 'false')
   const res = await fetch(`${API_URL}/api/imagegen/generate`, { method: 'POST', headers, body: formData })
   if (!res.ok) await handleError(res)
   return res.json()

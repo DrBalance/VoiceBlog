@@ -125,6 +125,7 @@ export default function ImageGen() {
   const [count, setCount]         = useState(1)
   const [size, setSize]           = useState('1024x1024')
   const [quality, setQuality]     = useState('medium')
+  const [whiteBg, setWhiteBg]     = useState(false)         // 기본: 투명 배경
   const [showPrompt, setShowPrompt] = useState(false)
   const [loading, setLoading]     = useState(false)
   const [images, setImages]       = useState([])
@@ -169,7 +170,7 @@ export default function ImageGen() {
     setError(''); setLoading(true); setImages([]); setHashtags([]); setCopied(false)
     try {
       const [result, hashtagResult] = await Promise.all([
-        generateCardImage({ prompt: buildPrompt(), count, size, quality, scene, korText, refImageFile: activeRefFile }),
+        generateCardImage({ prompt: buildPrompt(), count, size, quality, scene, korText, refImageFile: activeRefFile, whiteBg }),
         generateCardHashtags(scene, korText),
       ])
       setImages(result.images || [])
@@ -326,6 +327,12 @@ export default function ImageGen() {
             <div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>품질</div>
               <div style={s.optionRow}>{QUALITY_OPTIONS.map(o => <button key={o.value} style={s.optionBtn(quality===o.value)} onClick={() => setQuality(o.value)}><div>{o.label}</div><div style={{ fontSize: '0.75rem', marginTop: '2px', opacity: 0.7 }}>{o.desc}</div></button>)}</div>
+            </div>
+            <div style={{ marginTop: '20px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.9rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input type="checkbox" checked={whiteBg} onChange={e => setWhiteBg(e.target.checked)} />
+                흰색 배경으로 생성 <span style={{ fontSize: '0.78rem', opacity: 0.7 }}>(해제하면 투명 배경)</span>
+              </label>
             </div>
           </div>
 
