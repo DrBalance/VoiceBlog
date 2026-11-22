@@ -49,6 +49,35 @@ async function uploadToStorage(buffer, storagePath) {
   return data.publicUrl;
 }
 
+// 저장된 스타일 참조 이미지를 Supabase에서 내려받기 (없으면 null)
+async function loadSavedStyleImage(userId) {
+  try {
+    const { data, error } = await supabase.storage
+      .from('blog-images')
+      .download(`imagegen/${userId}/style_reference.png`);
+    if (error || !data) return null;
+    const buffer = Buffer.from(await data.arrayBuffer());
+    if (!buffer.length) return null;
+    // 업로드 시 확장자와 무관하게 png로 저장되므로 실제 바이트로 형식 판별
+    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
+    const isWebp = buffer.slice(8, 12).toString() === 'WEBP';
+    const mimetype = isJpeg ? 'image/jpeg' : isWebp ? 'image/webp' : 'image/png';
+    const ext = isJpeg ? 'jpg' : isWebp ? 'webp' : 'png';
+    return { buffer, originalname: `style_reference.${ext}`, mimetype };
+  } catch (err) {
+    console.error('[ImageGen] 저장된 스타일 이미지 로드 실패:', err.message);
+    return null;
+  }
+}
+
+// 프롬프트의 고정 크기 문구를 실제 size 값에 맞춤
+function applySize(prompt, size) {
+  const [w, h] = String(size).split('x').map(Number);
+  if (!w || !h) return prompt;
+  const shape = w === h ? 'square format (1:1 ratio)' : w > h ? 'landscape format' : 'portrait format';
+  return prompt.replace(/^Image size:.*$/m, `Image size: ${w} x ${h}px, ${shape}.`);
+}
+
 // ── POST /api/imagegen/generate ──────────────────────────────
 router.post(
   '/generate',
@@ -63,23 +92,31 @@ router.post(
     }
 
     const safeCount = Math.min(Math.max(parseInt(count) || 1, 1), 4);
-    const hasRefImage = !!req.file;
 
     try {
+      // 참조 이미지: 이번에 직접 올린 파일 > 저장된 스타일 이미지
+      const refImage = req.file || (await loadSavedStyleImage(req.user.id));
+      const hasRefImage = !!refImage;
+
+      let finalPrompt = applySize(prompt.trim(), size);
+      if (hasRefImage && !finalPrompt.includes('A reference image is provided')) {
+        finalPrompt += '\n\nA reference image is provided — match its illustration style exactly.';
+      }
+
       const results = [];
 
       for (let i = 0; i < safeCount; i++) {
         let b64;
 
         if (hasRefImage) {
-          const refFile = bufferToFile(req.file.buffer, req.file.originalname, req.file.mimetype);
+          const refFile = bufferToFile(refImage.buffer, refImage.originalname, refImage.mimetype);
           const response = await openai.images.edit(
-            imageParams({ image: refFile, prompt: applyBackground(prompt.trim()), size, quality }),
+            imageParams({ image: refFile, prompt: applyBackground(finalPrompt), size, quality }),
           );
           b64 = response.data[0].b64_json;
         } else {
           const response = await openai.images.generate(
-            imageParams({ prompt: applyBackground(prompt.trim()), size, quality }),
+            imageParams({ prompt: applyBackground(finalPrompt), size, quality }),
           );
           b64 = response.data[0].b64_json;
         }
