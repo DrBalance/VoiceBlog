@@ -393,3 +393,14 @@ export function getDeployStatus(target, sha) {
 export function suggestSlugAndTags(title, body) {
   return publishFetch('/suggest', { method: 'POST', body: JSON.stringify({ title, body }) })
 }
+
+// 이미지 올리기: 원본은 Supabase, 사이트용 webp는 저장소에 커밋. 돌려받은 ref를 머리말·본문에 쓴다.
+export async function uploadPublishImage(target, kind, slug, file) {
+  const headers = await getAuthHeader()
+  const formData = new FormData()
+  formData.append('slug', slug)
+  formData.append('image', file)
+  const res = await fetch(`${API_URL}/api/publish/${target}/${kind}/image`, { method: 'POST', headers, body: formData })
+  if (!res.ok) await handleError(res)
+  return res.json()
+}

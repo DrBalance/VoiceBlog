@@ -23,7 +23,8 @@ const TARGETS = {
     siteUrl: (process.env.SUGARZERO_SITE_URL || 'https://sugarzero.co.kr').replace(/\/$/, ''),
     categoriesPath: 'src/data/categories.json',
     kinds: {
-      post: { dir: 'src/content/posts', urlPath: '/posts/', titleKey: 'title' },
+      // 이미지는 글 폴더 안 images/<주소>/ 에 둔다. 마크다운에서는 ./images/<주소>/<파일> 로 연결
+      post: { dir: 'src/content/posts', urlPath: '/posts/', titleKey: 'title', imageDir: 'images' },
     },
     enabled: true,
   },
@@ -329,6 +330,22 @@ async function publishPost(targetKey, kindKey, input, opts = {}) {
   };
 }
 
+/**
+ * 이미지 하나를 글 옆 이미지 폴더에 커밋한다 (이미 webp로 줄인 것).
+ * 반환하는 ref는 마크다운 머리말 image나 본문 ![](...)에 그대로 쓴다.
+ */
+async function uploadImage(targetKey, kindKey, { slug, buffer, ext = 'webp' }, opts = {}) {
+  const { target, kind } = getTarget(targetKey, kindKey);
+  if (!kind.imageDir) throw new PublishError('이 글 종류는 이미지를 받지 않습니다.', 400);
+  if (!slug || !SLUG_RE.test(slug)) throw new PublishError('이미지를 올리기 전에 영문 주소를 먼저 정해 주세요.', 400);
+  const token = getToken(target, opts.token);
+  const name = `${Date.now().toString(36)}.${ext}`;
+  const rel = `${kind.imageDir}/${slug}/${name}`;
+  const path = `${kind.dir}/${rel}`;
+  const result = await putFile(target, token, path, buffer, `이미지 추가: ${slug}/${name}`);
+  return { ref: `./${rel}`, path, commitSha: result.commit.sha };
+}
+
 // 커밋 뒤 GitHub Actions 배포 상태
 async function getDeployStatus(targetKey, commitSha, opts = {}) {
   const { target } = getTarget(targetKey);
@@ -351,6 +368,7 @@ module.exports = {
   listPosts,
   getPost,
   publishPost,
+  uploadImage,
   getDeployStatus,
   // 테스트용
   serializeFrontmatter,

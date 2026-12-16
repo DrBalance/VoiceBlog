@@ -4,11 +4,11 @@
 // 발행한 글은 GitHub에서 다시 불러와 고치거나 비공개로 돌릴 수 있다.
 // ─────────────────────────────────────────────────────────────
 import { useState, useEffect, useRef } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import {
   getPublishConfig, listPublishedPosts, getPublishedPost,
   publishPost, getDeployStatus, suggestSlugAndTags,
-  getGenerations, getGeneration,
+  getGenerations, getGeneration, uploadPublishImage,
 } from '../services/api'
 
 const TARGET = 'sugarzero'
@@ -16,7 +16,7 @@ const KIND = 'post'
 
 const EMPTY = {
   slug: '', title: '', description: '', category: '', tags: '',
-  sources: '', series: '', order: '', product_link: '', draft: false, body: '', date: '',
+  sources: '', series: '', order: '', product_link: '', draft: false, body: '', date: '', image: '',
 }
 
 const s = {
@@ -59,6 +59,7 @@ const s = {
   link: { color: 'var(--accent)' },
   details: { border: '1px solid var(--border)', borderRadius: '8px', padding: '10px 14px' },
   summary: { cursor: 'pointer', fontSize: '0.85rem', color: 'var(--text-secondary)' },
+  cover: { width: '100%', maxHeight: '220px', objectFit: 'cover', borderRadius: '8px', border: '1px solid var(--border)' },
   modal: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200 },
   modalBox: { width: '560px', maxHeight: '70vh', overflow: 'auto', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px' },
 }
@@ -109,6 +110,20 @@ export default function SugarzeroWrite() {
   const [importOpen, setImportOpen] = useState(false)
   const [generations, setGenerations] = useState([])
   const pollRef = useRef(null)
+  const bodyRef = useRef(null)
+  const coverInput = useRef(null)
+  const inlineInput = useRef(null)
+  const [localImages, setLocalImages] = useState({}) // ref -> 미리보기 주소
+
+  // ./images/... 를 미리보기에서 보이는 주소로 바꾼다
+  const imageSrc = (ref) => {
+    if (!ref) return ''
+    if (localImages[ref]) return localImages[ref]
+    if (ref.startsWith('./') && config?.repo) {
+      return `https://raw.githubusercontent.com/${config.repo}/${config.branch}/src/content/posts/${ref.slice(2)}`
+    }
+    return ref
+  }
 
   const set = (key) => (e) => {
     const value = e.target.type === 'checkbox' ? e.target.checked : e.target.value
@@ -133,6 +148,50 @@ export default function SugarzeroWrite() {
     return () => clearInterval(pollRef.current)
   }, [])
 
+  const sendImage = async (file) => {
+    const slug = form.slug.trim()
+    if (!slug) throw new Error('이미지를 올리기 전에 영문 주소를 먼저 정해 주세요. (제목 입력 후 "추천")')
+    const res = await uploadPublishImage(TARGET, KIND, slug, file)
+    setLocalImages((m) => ({ ...m, [res.ref]: URL.createObjectURL(file) }))
+    return res
+  }
+
+  const onCover = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy('이미지 올리는 중'); setError('')
+    try {
+      const res = await sendImage(file)
+      setForm((f) => ({ ...f, image: res.ref }))
+      if (!res.originalSaved) setError('사이트용 이미지는 올렸지만 원본 보관(Supabase)은 실패했습니다.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const onInline = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy('이미지 올리는 중'); setError('')
+    try {
+      const res = await sendImage(file)
+      const md = `\n\n![${file.name.replace(/\.[^.]+$/, '')}](${res.ref})\n\n`
+      const el = bodyRef.current
+      setForm((f) => {
+        const pos = el && !preview ? el.selectionStart : f.body.length
+        return { ...f, body: (f.body.slice(0, pos) + md + f.body.slice(pos)).replace(/\n{3,}/g, '\n\n') }
+      })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy('')
+    }
+  }
+
   const newPost = () => {
     setForm(EMPTY); setIsNew(true); setResult(null); setDeploy(null); setError(''); setPreview(false)
   }
@@ -154,6 +213,7 @@ export default function SugarzeroWrite() {
         draft: fm.draft === true,
         body,
         date: fm.date || '',
+        image: fm.image || '',
       })
       setIsNew(false)
     } catch (e) {
@@ -233,6 +293,7 @@ export default function SugarzeroWrite() {
       series: form.series.trim() || undefined,
       order: form.order === '' ? undefined : Number(form.order),
       product_link: form.product_link.trim() || undefined,
+      image: form.image || undefined,
       draft,
     }
     setBusy(isNew ? '발행하는 중' : '저장하는 중')
@@ -321,15 +382,35 @@ export default function SugarzeroWrite() {
           </div>
         </div>
 
+        <div>
+          <label style={s.label}>대표 이미지 (줄여서 webp로 올라가고, 원본은 따로 보관됩니다)</label>
+          {form.image && <img src={imageSrc(form.image)} alt="" style={s.cover} />}
+          <div style={{ ...s.btnRow, marginTop: '8px' }}>
+            <button style={s.smallBtn} onClick={() => coverInput.current?.click()} disabled={!!busy}>
+              {form.image ? '대표 이미지 바꾸기' : '대표 이미지 올리기'}
+            </button>
+            {form.image && <button style={s.smallBtn} onClick={() => setForm((f) => ({ ...f, image: '' }))}>빼기</button>}
+            <button style={s.smallBtn} onClick={() => inlineInput.current?.click()} disabled={!!busy || preview}>본문에 이미지 넣기</button>
+            <input ref={coverInput} type="file" accept="image/*" hidden onChange={onCover} />
+            <input ref={inlineInput} type="file" accept="image/*" hidden onChange={onInline} />
+          </div>
+        </div>
+
         {preview ? (
           <div style={s.preview}>
             <h1 style={{ fontSize: '1.6rem', marginTop: 0 }}>{form.title || '(제목)'}</h1>
-            <ReactMarkdown>{form.body || '(본문)'}</ReactMarkdown>
+            {form.image && <img src={imageSrc(form.image)} alt="" style={{ maxWidth: '100%', borderRadius: '6px' }} />}
+            <ReactMarkdown
+              urlTransform={(u) => (u.startsWith('./images/') ? imageSrc(u) : defaultUrlTransform(u))}
+              components={{ img: (props) => <img {...props} style={{ maxWidth: '100%' }} /> }}
+            >
+              {form.body || '(본문)'}
+            </ReactMarkdown>
           </div>
         ) : (
           <div>
             <label style={s.label}>본문 (마크다운, 첫 한두 문장에 질문의 답을 씁니다)</label>
-            <textarea style={s.textarea('360px')} value={form.body} onChange={set('body')} />
+            <textarea ref={bodyRef} style={s.textarea('360px')} value={form.body} onChange={set('body')} />
           </div>
         )}
 
