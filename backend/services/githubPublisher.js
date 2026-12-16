@@ -12,7 +12,7 @@
 
 const fetchImpl = global.fetch || require('node-fetch');
 
-const GITHUB_API = 'https://api.github.com';
+const GITHUB_API = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
 
 const TARGETS = {
   sugarzero: {
