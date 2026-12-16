@@ -11,6 +11,7 @@ import Settings from './pages/Settings'
 import ImageGen from './pages/ImageGen'
 import Admin from './pages/Admin'
 import Manual from './pages/Manual'
+import SugarzeroWrite from './pages/SugarzeroWrite'
 
 const API_URL = import.meta.env.VITE_API_URL
 const OWNER_EMAIL = 'drbalance@naver.com'
@@ -140,6 +141,11 @@ export default function App() {
             </Link>
           )}
           {isOwner && (
+            <Link to="/sugarzero" style={{ ...styles.navLink(location.pathname === '/sugarzero'), textDecoration: 'none' }}>
+              sugarzero
+            </Link>
+          )}
+          {isOwner && (
             <Link to="/admin" style={{ ...styles.navLink(location.pathname === '/admin'), textDecoration: 'none' }}>
               관리자
             </Link>
@@ -164,6 +170,7 @@ export default function App() {
           <Route path="/imagegen" element={<ImageGen />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/manual" element={<Manual />} />
+          <Route path="/sugarzero" element={<SugarzeroWrite />} />
         </Routes>
       </main>
     </CreditContext.Provider>

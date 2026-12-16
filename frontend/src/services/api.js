@@ -357,3 +357,39 @@ export async function deductCredits(amount, reason) {
   if (!res.ok) await handleError(res)
   return res.json()
 }
+
+// ─── 사이트 발행 (sugarzero, 이후 아침나라 Q&A) ──────────────
+
+async function publishFetch(path, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_URL}/api/publish${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) await handleError(res)
+  return res.json()
+}
+
+export function getPublishConfig(target) {
+  return publishFetch(`/${target}/config`)
+}
+
+export function listPublishedPosts(target, kind) {
+  return publishFetch(`/${target}/${kind}`)
+}
+
+export function getPublishedPost(target, kind, slug) {
+  return publishFetch(`/${target}/${kind}/${encodeURIComponent(slug)}`)
+}
+
+export function publishPost(target, kind, payload) {
+  return publishFetch(`/${target}/${kind}`, { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function getDeployStatus(target, sha) {
+  return publishFetch(`/${target}/status/${sha}`)
+}
+
+export function suggestSlugAndTags(title, body) {
+  return publishFetch('/suggest', { method: 'POST', body: JSON.stringify({ title, body }) })
+}

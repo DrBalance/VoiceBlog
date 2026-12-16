@@ -10,6 +10,7 @@ const profilesRouter    = require('./routes/profiles');
 const imageGenRouter    = require('./routes/imageGen');
 const creditsRouter     = require('./routes/creditsRouter');
 const adminRouter       = require('./routes/adminRouter');
+const publishRouter     = require('./routes/publish');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -42,6 +43,7 @@ app.use('/api/profiles',    profilesRouter);
 app.use('/api/imagegen',    imageGenRouter);
 app.use('/api/credits',     creditsRouter);
 app.use('/api/admin',       adminRouter);
+app.use('/api/publish',     publishRouter);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);
