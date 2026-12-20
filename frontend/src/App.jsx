@@ -12,6 +12,7 @@ import ImageGen from './pages/ImageGen'
 import Admin from './pages/Admin'
 import Manual from './pages/Manual'
 import SugarzeroWrite from './pages/SugarzeroWrite'
+import Materials from './pages/Materials'
 
 const API_URL = import.meta.env.VITE_API_URL
 const OWNER_EMAIL = 'drbalance@naver.com'
@@ -136,6 +137,11 @@ export default function App() {
             설정
           </Link>
           {isOwner && (
+            <Link to="/materials" style={{ ...styles.navLink(location.pathname === '/materials'), textDecoration: 'none' }}>
+              소재 창고
+            </Link>
+          )}
+          {isOwner && (
             <Link to="/imagegen" style={{ ...styles.navLink(location.pathname === '/imagegen'), textDecoration: 'none' }}>
               카드이미지
             </Link>
@@ -171,6 +177,7 @@ export default function App() {
           <Route path="/admin" element={<Admin />} />
           <Route path="/manual" element={<Manual />} />
           <Route path="/sugarzero" element={<SugarzeroWrite />} />
+          <Route path="/materials" element={<Materials />} />
         </Routes>
       </main>
     </CreditContext.Provider>

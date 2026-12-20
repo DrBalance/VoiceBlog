@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom'
 import AudioInput from '../components/AudioInput'
 import OptionPanel from '../components/OptionPanel'
 import BlogPreview from '../components/BlogPreview'
-import { transcribeAudio, generateBlog, getProfiles, deductCredits } from '../services/api'
+import { transcribeAudio, generateBlog, getProfiles, deductCredits, listMaterials, updateMaterial, materialToText } from '../services/api'
 import { useCredits } from '../App'
 
 const STEPS = ['음성 입력', '옵션 설정', '생성 중', '결과 확인']
@@ -186,6 +186,27 @@ export default function Home() {
     getProfiles().then(({ profiles: p }) => setProfiles(p)).catch(() => {})
   }, [])
 
+  // 소재 창고의 미사용 소재 (권한이 없으면 조용히 건너뜀)
+  const [materials, setMaterials] = useState([])
+  const [materialId, setMaterialId] = useState(null)
+
+  const applyMaterial = (m) => {
+    if (!m) { setMaterialId(null); return }
+    setTranscript(materialToText(m))
+    setMaterialId(m.id)
+  }
+
+  useEffect(() => {
+    listMaterials({ status: 'unused' })
+      .then(({ materials: list }) => {
+        const writing = (list || []).filter((m) => m.kind === 'writing')
+        setMaterials(writing)
+        const wanted = new URLSearchParams(location.search).get('material')
+        if (wanted) applyMaterial(writing.find((m) => m.id === wanted))
+      })
+      .catch(() => {})
+  }, [location.search])
+
   useEffect(() => {
     const restore = location.state?.restore
     if (restore) {
@@ -264,6 +285,11 @@ export default function Home() {
       const creditCost = 1 + options.imageCount + (options.useWebSearch ? 1 : 0)
       await deductCredits(creditCost, options.useWebSearch ? 'blog_generate+web_search' : 'blog_generate')
       refreshCredits()
+      if (materialId) {
+        updateMaterial(materialId, { status: 'used' }).catch(() => {})
+        setMaterials((list) => list.filter((m) => m.id !== materialId))
+        setMaterialId(null)
+      }
       setStep(3)
     } catch (err) {
       setError(err.message || '오류가 발생했습니다.')
@@ -335,6 +361,34 @@ export default function Home() {
           <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem', margin: '8px 0' }}>또는</div>
           <div style={styles.card}>
             <div style={styles.cardTitle}>텍스트 직접 입력</div>
+            {materials.length > 0 && (
+              <div style={{ marginBottom: '10px' }}>
+                <label htmlFor="home-material" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
+                  소재 창고의 미사용 소재 불러오기
+                </label>
+                <select
+                  id="home-material"
+                  value={materialId || ''}
+                  onChange={(e) => applyMaterial(materials.find((m) => m.id === e.target.value))}
+                  style={{
+                    width: '100%', padding: '10px 12px', borderRadius: '8px', fontSize: '0.88rem',
+                    background: 'var(--bg-hover)', border: '1px solid var(--border)', color: 'var(--text-primary)',
+                  }}
+                >
+                  <option value="">고르지 않음</option>
+                  {materials.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.title}{m.ebe_refs?.length ? ` (에베 ${m.ebe_refs.length}편)` : ''}
+                    </option>
+                  ))}
+                </select>
+                {materialId && (
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    블로그 글을 다 만들면 이 소재는 사용함으로 바뀝니다.
+                  </div>
+                )}
+              </div>
+            )}
             <textarea
               placeholder="글감을 직접 입력하세요..."
               value={transcript}

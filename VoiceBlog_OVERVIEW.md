@@ -150,3 +150,18 @@ VITE_SUPABASE_ANON_KEY=
 - **프론트엔드:** Railway (Dockerfile로 빌드 후 nginx 서빙)
 - **DB/Auth/Storage:** Supabase (별도 프로젝트)
 - **GitHub:** Public 레포 (`.env`는 `.gitignore` 처리)
+
+---
+
+## 소재 창고 (1단계, 2026-12)
+
+통합 콘텐츠 도구의 출발점. 소재를 모아 두고, 글쓰기에서 미사용 소재로 불러온다. 원장 계정 전용.
+
+- 화면: `frontend/src/pages/Materials.jsx` (`/materials`, 상단 메뉴 "소재 창고")
+  - 소재 추천: 주제 → 글 소재 / 인스타 증상 장면 8개 추천, 골라서 저장
+  - 에베 블로그: ebe-blog-db 검색, 여러 편을 골라 하나의 소재로 묶어 저장 (원문 앞부분 1,500자까지 함께 저장)
+  - 저장한 소재: 미사용·사용함, 메모 고치기, 인스타 소재는 카드뉴스 2장 (1장 장면 그림은 카드이미지 화면의 캐릭터 기준 이미지로 생성)
+  - 새 포스트 화면: "미사용 소재 불러오기" → 블로그 생성이 끝나면 사용함으로 바뀜
+- 서버: `backend/routes/materials.js` (`/api/materials`), `services/aiBudget.js`(한 달 상한), `services/ebeClient.js`
+- DB: `backend/migrations/20261220_materials.sql` (`materials`, `ai_usage`)
+- 환경 변수: `EBE_API_URL`, `AI_MONTHLY_CAP_USD`, `MATERIALS_LIGHT_MODEL`(기본 claude-haiku-5-5), `AI_IMAGE_COST_USD`
