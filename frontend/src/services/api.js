@@ -404,3 +404,71 @@ export async function uploadPublishImage(target, kind, slug, file) {
   if (!res.ok) await handleError(res)
   return res.json()
 }
+
+// ─── 소재 창고 (1단계) ───────────────────────────────────────
+
+async function materialsFetch(path, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_URL}/api/materials${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: '알 수 없는 오류' }))
+    throw new Error(body.error || `HTTP ${res.status}`)
+  }
+  return res.json()
+}
+
+export function listMaterials({ status, kind } = {}) {
+  const q = new URLSearchParams()
+  if (status) q.set('status', status)
+  if (kind) q.set('kind', kind)
+  const qs = q.toString()
+  return materialsFetch(qs ? `?${qs}` : '')
+}
+
+export function createMaterial(payload) {
+  return materialsFetch('', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function updateMaterial(id, patch) {
+  return materialsFetch(`/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+}
+
+export function deleteMaterial(id) {
+  return materialsFetch(`/${id}`, { method: 'DELETE' })
+}
+
+export function getAiUsage() {
+  return materialsFetch('/usage')
+}
+
+export function recommendMaterials(topic, kind) {
+  return materialsFetch('/recommend', { method: 'POST', body: JSON.stringify({ topic, kind }) })
+}
+
+export function searchEbePosts(q, page = 1) {
+  const qs = new URLSearchParams({ q: q || '', page: String(page) })
+  return materialsFetch(`/ebe/posts?${qs.toString()}`)
+}
+
+export function saveEbeBundle({ title, topic, note, postIds }) {
+  return materialsFetch('/ebe-bundle', { method: 'POST', body: JSON.stringify({ title, topic, note, postIds }) })
+}
+
+export function makeCardImage(id) {
+  return materialsFetch(`/${id}/card-image`, { method: 'POST' })
+}
+
+// 소재를 글감 텍스트로 (새 포스트 화면에서 불러올 때)
+export function materialToText(m) {
+  const parts = [`[소재] ${m.title}`]
+  if (m.topic) parts.push(`[주제] ${m.topic}`)
+  if (m.note) parts.push(`[메모] ${m.note}`)
+  if (m.scene) parts.push(`[장면] ${m.scene}`)
+  ;(m.ebe_refs || []).forEach((r, i) => {
+    parts.push(`\n[에베 코지 블로그 ${i + 1}] ${r.title_ko || r.title_ja || ''} (${r.published_at || ''})\n${r.excerpt_ko || ''}`)
+  })
+  return parts.join('\n')
+}
