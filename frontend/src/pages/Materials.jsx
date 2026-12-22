@@ -494,7 +494,10 @@ function MaterialDetail({ material, onChange, onDelete }) {
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
         <button style={s.btn(true, !!busy)} disabled={!!busy} onClick={save}>저장</button>
         {!isInsta && material.status === 'unused' && (
-          <button style={s.btn(false, false)} onClick={() => navigate(`/?material=${material.id}`)}>이 소재로 새 포스트 쓰기</button>
+          <>
+            <button style={s.btn(true, false)} onClick={() => navigate(`/studio?material=${material.id}`)}>작업실에서 쓰기</button>
+            <button style={s.btn(false, false)} onClick={() => navigate(`/?material=${material.id}`)}>이 소재로 새 포스트 쓰기</button>
+          </>
         )}
         <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={toggleStatus}>
           {material.status === 'used' ? '미사용으로 되돌리기' : '사용함으로 표시'}

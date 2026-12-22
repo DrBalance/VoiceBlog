@@ -165,3 +165,14 @@ VITE_SUPABASE_ANON_KEY=
 - 서버: `backend/routes/materials.js` (`/api/materials`), `services/aiBudget.js`(한 달 상한), `services/ebeClient.js`
 - DB: `backend/migrations/20261220_materials.sql` (`materials`, `ai_usage`)
 - 환경 변수: `EBE_API_URL`, `AI_MONTHLY_CAP_USD`, `MATERIALS_LIGHT_MODEL`(기본 claude-haiku-5-5), `AI_IMAGE_COST_USD`
+
+## 작업실 (2단계, 2026-12)
+
+한 편 글을 한 화면에서 끝까지 잇는 곳. 소유자 전용, 경로 `/studio`.
+
+- 흐름: 소재 → 원고(녹음 받아쓰기·요약 메모를 붙임) → 블로그 → 스레드 → 쇼츠 대본. 텍스트에서 마쳐도 된다.
+- DB: `backend/migrations/20261222_pieces.sql`의 `pieces` 테이블 (소재 1건이 글 묶음 1건으로 이어짐, `stage`는 앞으로만 진행).
+- API: `/api/pieces` 목록·생성·수정·삭제, `POST /:id/draft`(가벼운 모델), `/:id/blog`(강한 모델 + `backend/skills/naver-health-blog` 규칙과 주제 시트), `/:id/thread`(가벼운 모델, 500자), `/:id/short`(강한 모델, dr-balance-video v0.2 YAML).
+- 모델: `MATERIALS_LIGHT_MODEL`(기본 claude-haiku-5-5), `STUDIO_STRONG_MODEL`(기본 claude-opus-5-5). 모든 호출은 `ai_usage`에 기록되고 `AI_MONTHLY_CAP_USD`를 넘으면 402.
+- 쇼츠 대본은 저장할 때마다 다시 검사해 렌더러가 못 그리는 장면, 이미지 목록 누락, 혈자리 장면(검증 필요), 길이 30~60초 밖 등을 `short_warnings`로 보여 준다.
+- 3단계 전까지는 YAML을 내려받아 맥의 `pipeline/scripts/queue/`에 넣어 렌더한다.
