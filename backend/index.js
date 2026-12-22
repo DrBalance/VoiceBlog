@@ -12,6 +12,7 @@ const creditsRouter     = require('./routes/creditsRouter');
 const adminRouter       = require('./routes/adminRouter');
 const publishRouter     = require('./routes/publish');
 const materialsRouter   = require('./routes/materials');
+const piecesRouter      = require('./routes/pieces');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -46,6 +47,7 @@ app.use('/api/credits',     creditsRouter);
 app.use('/api/admin',       adminRouter);
 app.use('/api/publish',     publishRouter);
 app.use('/api/materials',   materialsRouter);
+app.use('/api/pieces',      piecesRouter);
 
 app.use((err, req, res, next) => {
   console.error(err.stack);

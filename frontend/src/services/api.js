@@ -472,3 +472,32 @@ export function materialToText(m) {
   })
   return parts.join('\n')
 }
+
+// ─── 작업실: 한 편 글 (2단계) ────────────────────────────────
+
+async function piecesFetch(path, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_URL}/api/pieces${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: '알 수 없는 오류' }))
+    throw new Error(body.error || `HTTP ${res.status}`)
+  }
+  return res.json()
+}
+
+export function listPieces() { return piecesFetch('') }
+export function createPiece({ materialId, title } = {}) {
+  return piecesFetch('', { method: 'POST', body: JSON.stringify({ materialId, title }) })
+}
+export function getPiece(id) { return piecesFetch(`/${id}`) }
+export function updatePiece(id, patch) { return piecesFetch(`/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }) }
+export function deletePiece(id) { return piecesFetch(`/${id}`, { method: 'DELETE' }) }
+export function generatePieceDraft(id) { return piecesFetch(`/${id}/draft`, { method: 'POST' }) }
+export function generatePieceBlog(id) { return piecesFetch(`/${id}/blog`, { method: 'POST' }) }
+export function generatePieceThread(id, direction) {
+  return piecesFetch(`/${id}/thread`, { method: 'POST', body: JSON.stringify({ direction }) })
+}
+export function generatePieceShort(id) { return piecesFetch(`/${id}/short`, { method: 'POST' }) }

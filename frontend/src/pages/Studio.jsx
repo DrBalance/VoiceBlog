@@ -1,0 +1,402 @@
+// ─────────────────────────────────────────────────────────────
+// Studio.jsx — 작업실: 한 편 글 (2단계)
+//   소재 → 원고(녹음·메모 붙이기) → 블로그 → 스레드 → 쇼츠 대본
+//   쇼츠 대본은 영상 파이프라인(dr-balance-video) v0.2 YAML. 3단계에서 맥 렌더로 바로 보낸다.
+// ─────────────────────────────────────────────────────────────
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
+import AudioInput from '../components/AudioInput'
+import {
+  listPieces, createPiece, getPiece, updatePiece, deletePiece,
+  generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort,
+  listMaterials, transcribeAudio,
+} from '../services/api'
+
+const STEPS = [
+  { key: 'material', label: '소재' },
+  { key: 'draft', label: '원고' },
+  { key: 'blog', label: '블로그' },
+  { key: 'thread', label: '스레드' },
+  { key: 'short', label: '쇼츠 대본' },
+]
+const STAGE_TEXT = { material: '소재', draft: '원고', blog: '블로그', thread: '스레드', short: '쇼츠 대본', done: '마침' }
+
+const s = {
+  page: { maxWidth: '1240px', margin: '0 auto', padding: '32px 24px', display: 'grid', gridTemplateColumns: '280px 1fr', gap: '24px' },
+  side: { borderRight: '1px solid var(--border)', paddingRight: '20px' },
+  h: { fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '10px' },
+  item: (on) => ({
+    padding: '10px 12px', borderRadius: '8px', cursor: 'pointer', marginBottom: '6px',
+    border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`, background: on ? 'var(--accent-dim)' : 'var(--bg-card)',
+  }),
+  itemTitle: { fontSize: '0.88rem', color: 'var(--text-primary)', lineHeight: 1.4 },
+  meta: { fontSize: '0.75rem', color: 'var(--text-muted)' },
+  label: { fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '6px', display: 'block' },
+  input: {
+    width: '100%', padding: '10px 12px', borderRadius: '8px', fontSize: '0.9rem',
+    background: 'var(--bg-hover)', border: '1px solid var(--border)', color: 'var(--text-primary)', boxSizing: 'border-box',
+  },
+  textarea: (h, mono) => ({
+    width: '100%', minHeight: h, padding: '12px', borderRadius: '8px', fontSize: mono ? '0.8rem' : '0.9rem', lineHeight: 1.7,
+    fontFamily: mono ? 'ui-monospace, Menlo, monospace' : 'inherit',
+    background: 'var(--bg-hover)', border: '1px solid var(--border)', color: 'var(--text-primary)', resize: 'vertical', boxSizing: 'border-box',
+  }),
+  btn: (primary, disabled) => ({
+    padding: '9px 16px', borderRadius: '8px', fontSize: '0.86rem', fontWeight: 500,
+    cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
+    background: primary ? 'var(--accent)' : 'var(--bg-hover)', color: primary ? '#0e0e0e' : 'var(--text-secondary)',
+    border: `1px solid ${primary ? 'var(--accent)' : 'var(--border)'}`,
+  }),
+  small: { padding: '5px 10px', borderRadius: '6px', fontSize: '0.78rem', cursor: 'pointer', background: 'transparent', color: 'var(--text-secondary)', border: '1px solid var(--border)' },
+  steps: { display: 'flex', gap: '6px', flexWrap: 'wrap', margin: '14px 0 18px' },
+  step: (on, done) => ({
+    padding: '7px 14px', borderRadius: '999px', fontSize: '0.84rem', cursor: 'pointer',
+    border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`,
+    background: on ? 'var(--accent)' : 'transparent',
+    color: on ? '#0e0e0e' : done ? 'var(--success)' : 'var(--text-secondary)',
+  }),
+  panel: { padding: '20px', borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--bg-card)', display: 'flex', flexDirection: 'column', gap: '14px' },
+  row: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },
+  pre: { whiteSpace: 'pre-wrap', fontSize: '0.86rem', lineHeight: 1.7, color: 'var(--text-secondary)', padding: '12px', borderRadius: '8px', background: 'var(--bg-hover)', border: '1px solid var(--border)', maxHeight: '320px', overflow: 'auto' },
+  preview: { padding: '18px 22px', borderRadius: '10px', background: '#fff', color: '#222', lineHeight: 1.8, fontSize: '0.92rem' },
+  warn: { fontSize: '0.82rem', color: '#fbbf24', lineHeight: 1.6 },
+  err: { fontSize: '0.85rem', color: 'var(--error)' },
+  ok: { fontSize: '0.85rem', color: 'var(--success)' },
+  hint: { fontSize: '0.78rem', color: 'var(--text-muted)', lineHeight: 1.6 },
+}
+
+export default function Studio() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [pieces, setPieces] = useState([])
+  const [materials, setMaterials] = useState([])
+  const [current, setCurrent] = useState(null)
+  const [step, setStep] = useState('material')
+  const [error, setError] = useState('')
+
+  const refreshList = useCallback(() => {
+    listPieces().then((r) => setPieces(r.pieces)).catch((e) => setError(e.message))
+    listMaterials({ status: 'unused' }).then((r) => setMaterials(r.materials.filter((m) => m.kind === 'writing'))).catch(() => {})
+  }, [])
+
+  useEffect(() => { refreshList() }, [refreshList])
+
+  const open = async (id) => {
+    setError('')
+    try {
+      const { piece } = await getPiece(id)
+      setCurrent(piece)
+      setStep(piece.stage === 'done' ? 'short' : piece.stage)
+    } catch (e) { setError(e.message) }
+  }
+
+  const startNew = async (materialId) => {
+    setError('')
+    try {
+      const { piece } = await createPiece(materialId ? { materialId } : { title: '새 글' })
+      setCurrent(piece); setStep(materialId ? 'draft' : 'material')
+      refreshList()
+    } catch (e) { setError(e.message) }
+  }
+
+  // 소재 창고에서 "작업실에서 쓰기"로 들어온 경우
+  const handled = useRef(null)
+  useEffect(() => {
+    const wanted = new URLSearchParams(location.search).get('material')
+    if (wanted && handled.current !== wanted) {
+      handled.current = wanted
+      startNew(wanted)
+      navigate('/studio', { replace: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.search])
+
+  const onChange = (piece) => {
+    setCurrent(piece)
+    setPieces((list) => {
+      const rest = list.filter((p) => p.id !== piece.id)
+      return [{ id: piece.id, title: piece.title, stage: piece.stage, topic: piece.topic, updated_at: piece.updated_at }, ...rest]
+    })
+  }
+
+  const remove = async () => {
+    if (!current || !window.confirm(`"${current.title}" 글 묶음을 지울까요?`)) return
+    try {
+      await deletePiece(current.id)
+      setCurrent(null); refreshList()
+    } catch (e) { setError(e.message) }
+  }
+
+  return (
+    <div style={s.page}>
+      <aside style={s.side}>
+        <div style={s.h}>새 글 시작</div>
+        <label style={s.label} htmlFor="st-material">미사용 소재에서</label>
+        <select id="st-material" style={{ ...s.input, marginBottom: '8px' }} value="" onChange={(e) => e.target.value && startNew(e.target.value)}>
+          <option value="">{materials.length ? '소재 고르기' : '미사용 소재 없음'}</option>
+          {materials.map((m) => <option key={m.id} value={m.id}>{m.title}{m.ebe_refs?.length ? ` (에베 ${m.ebe_refs.length}편)` : ''}</option>)}
+        </select>
+        <div style={{ ...s.row, marginBottom: '20px' }}>
+          <button style={s.small} onClick={() => startNew(null)}>소재 없이 시작</button>
+          <Link to="/materials" style={{ ...s.small, textDecoration: 'none' }}>소재 창고</Link>
+        </div>
+        <div style={s.h}>글 묶음</div>
+        {!pieces.length && <div style={s.meta}>아직 없습니다.</div>}
+        {pieces.map((p) => (
+          <div key={p.id} style={s.item(current?.id === p.id)} role="button" tabIndex={0}
+            onClick={() => open(p.id)} onKeyDown={(e) => { if (e.key === 'Enter') open(p.id) }}>
+            <div style={s.itemTitle}>{p.title}</div>
+            <div style={s.meta}>{STAGE_TEXT[p.stage]}까지 · {new Date(p.updated_at).toLocaleDateString('ko-KR')}</div>
+          </div>
+        ))}
+      </aside>
+
+      <main>
+        {error && <div style={s.err}>⚠ {error}</div>}
+        {!current && (
+          <div style={{ ...s.hint, padding: '40px 0' }}>
+            왼쪽에서 미사용 소재를 고르거나 글 묶음을 열어 주세요. 소재 → 원고 → 블로그 → 스레드 → 쇼츠 대본이 한 화면에서 이어집니다.
+          </div>
+        )}
+        {current && (
+          <PieceEditor key={current.id} piece={current} step={step} setStep={setStep} onChange={onChange} onDelete={remove} />
+        )}
+      </main>
+    </div>
+  )
+}
+
+function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
+  const [form, setForm] = useState({
+    title: piece.title || '', topic: piece.topic || '', memo: piece.memo || '',
+    recording_transcript: piece.recording_transcript || '', draft: piece.draft || '',
+    blog_markdown: piece.blog_markdown || '', thread_final: piece.thread_final || '', short_yaml: piece.short_yaml || '',
+  })
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const [error, setError] = useState('')
+  const [blogEdit, setBlogEdit] = useState(false)
+  const [direction, setDirection] = useState('')
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+
+  // 서버가 새로 만든 값으로 폼을 맞춘다 (AI 생성 뒤)
+  const adopt = (p, keys) => {
+    onChange(p)
+    setForm((f) => {
+      const next = { ...f }
+      keys.forEach((k) => { next[k] = p[k] || '' })
+      return next
+    })
+  }
+
+  const run = async (label, fn) => {
+    setBusy(label); setError(''); setMsg('')
+    try { await fn() } catch (e) { setError(e.message) } finally { setBusy('') }
+  }
+
+  const save = (keys, note = '저장했습니다.') => run('저장', async () => {
+    const patch = {}
+    keys.forEach((k) => { patch[k] = form[k] })
+    const { piece: p } = await updatePiece(piece.id, patch)
+    onChange(p); setMsg(note)
+  })
+
+  const onAudio = (file) => run('녹음', async () => {
+    const { transcript } = await transcribeAudio(file)
+    const merged = [form.recording_transcript, transcript].filter(Boolean).join('\n\n')
+    const { piece: p } = await updatePiece(piece.id, { recording_transcript: merged })
+    adopt(p, ['recording_transcript']); setMsg('녹음을 글자로 옮겨 붙였습니다.')
+  })
+
+  const makeDraft = () => run('원고', async () => {
+    await updatePiece(piece.id, { memo: form.memo, recording_transcript: form.recording_transcript })
+    const { piece: p } = await generatePieceDraft(piece.id)
+    adopt(p, ['draft', 'memo', 'recording_transcript']); setMsg('원고 초안을 만들었습니다. 원장님 말로 고쳐 저장해 주세요.')
+  })
+
+  const makeBlog = () => run('블로그', async () => {
+    await updatePiece(piece.id, { draft: form.draft })
+    const { piece: p, topicSheet } = await generatePieceBlog(piece.id)
+    adopt(p, ['blog_markdown']); setBlogEdit(false)
+    setMsg(topicSheet ? `블로그 글을 만들었습니다. "${topicSheet}" 주제 시트를 함께 읽었습니다.` : '블로그 글을 만들었습니다.')
+  })
+
+  const makeThread = () => run('스레드', async () => {
+    const { piece: p } = await generatePieceThread(piece.id, direction)
+    onChange(p); setMsg('스레드 샘플을 만들었습니다. 오른쪽에 원장님 말로 고쳐 쓰세요.')
+  })
+
+  const makeShort = () => run('대본', async () => {
+    const { piece: p } = await generatePieceShort(piece.id)
+    adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 만들었습니다.')
+  })
+
+  const copy = async (text) => {
+    try { await navigator.clipboard.writeText(text); setMsg('복사했습니다.') } catch { setError('복사하지 못했습니다.') }
+  }
+
+  const downloadYaml = () => {
+    const id = (form.short_yaml.match(/^\s*id:\s*"?([a-z0-9-]+)"?/m) || [])[1] || `piece-${piece.id.slice(0, 8)}`
+    const blob = new Blob([form.short_yaml], { type: 'text/yaml;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = `${id}.yaml`; a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const stageIdx = STEPS.findIndex((x) => x.key === piece.stage)
+  const warnings = piece.short_warnings || []
+  const threadLen = form.thread_final.length
+
+  return (
+    <div>
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr auto', gap: '10px', alignItems: 'end' }}>
+        <div>
+          <label style={s.label} htmlFor="pc-title">제목</label>
+          <input id="pc-title" style={s.input} value={form.title} onChange={set('title')} onBlur={() => form.title.trim() && form.title !== piece.title && save(['title'], '제목을 저장했습니다.')} />
+        </div>
+        <div>
+          <label style={s.label} htmlFor="pc-topic">주제</label>
+          <input id="pc-topic" style={s.input} value={form.topic} placeholder="예: 두드러기" onChange={set('topic')} onBlur={() => form.topic !== (piece.topic || '') && save(['topic'], '주제를 저장했습니다.')} />
+        </div>
+        <button style={{ ...s.small, color: 'var(--error)' }} onClick={onDelete}>지우기</button>
+      </div>
+
+      <div style={s.steps} role="tablist">
+        {STEPS.map((x, i) => (
+          <button key={x.key} role="tab" aria-selected={step === x.key} style={s.step(step === x.key, i <= stageIdx && step !== x.key)} onClick={() => setStep(x.key)}>
+            {i + 1}. {x.label}
+          </button>
+        ))}
+      </div>
+
+      <section style={s.panel}>
+        {step === 'material' && (
+          <>
+            <div style={s.h}>소재</div>
+            {piece.source_text
+              ? <div style={s.pre}>{piece.source_text}</div>
+              : <div style={s.hint}>소재 없이 시작한 글입니다. 원고 단계에서 녹음이나 메모를 붙여 시작하세요.</div>}
+            <div style={s.row}><button style={s.btn(true, false)} onClick={() => setStep('draft')}>원고 쓰기 →</button></div>
+          </>
+        )}
+
+        {step === 'draft' && (
+          <>
+            <div style={s.h}>원고</div>
+            <div style={s.hint}>녹음 파일이나 요약 메모를 붙이면 원고 재료가 됩니다. 원고는 직접 써도 되고, 재료로 초안을 만든 뒤 고쳐도 됩니다.</div>
+            <div>
+              <div style={s.label}>녹음 붙이기</div>
+              {busy === '녹음' ? <div style={s.hint}>글자로 옮기는 중…</div> : <AudioInput onFileReady={onAudio} />}
+            </div>
+            {form.recording_transcript && (
+              <div>
+                <label style={s.label} htmlFor="pc-rec">녹음 받아쓰기</label>
+                <textarea id="pc-rec" style={s.textarea('90px')} value={form.recording_transcript} onChange={set('recording_transcript')} />
+              </div>
+            )}
+            <div>
+              <label style={s.label} htmlFor="pc-memo">요약 메모</label>
+              <textarea id="pc-memo" style={s.textarea('70px')} value={form.memo} onChange={set('memo')} placeholder="이 글에서 꼭 말하고 싶은 것, 비유, 방향" />
+            </div>
+            <div style={s.row}>
+              <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={makeDraft}>{busy === '원고' ? '초안 만드는 중…' : '재료로 원고 초안 만들기'}</button>
+            </div>
+            <div>
+              <label style={s.label} htmlFor="pc-draft">원고 · {form.draft.length.toLocaleString('ko-KR')}자</label>
+              <textarea id="pc-draft" style={s.textarea('260px')} value={form.draft} onChange={set('draft')} />
+            </div>
+            <div style={s.row}>
+              <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['memo', 'recording_transcript', 'draft'])}>저장</button>
+              <button style={s.btn(true, !!busy || !form.draft.trim())} disabled={!!busy || !form.draft.trim()} onClick={() => { save(['memo', 'recording_transcript', 'draft']); setStep('blog') }}>블로그로 →</button>
+            </div>
+          </>
+        )}
+
+        {step === 'blog' && (
+          <>
+            <div style={s.h}>블로그</div>
+            <div style={s.hint}>네이버 건강 블로그 규칙과 주제 시트(있으면)를 읽고 원고로 씁니다. 마지막에 의료광고 점검 결과가 붙습니다.</div>
+            <div style={s.row}>
+              <button style={s.btn(true, !!busy || !form.draft.trim())} disabled={!!busy || !form.draft.trim()} onClick={makeBlog}>
+                {busy === '블로그' ? '쓰는 중… (1~2분)' : form.blog_markdown ? '블로그 글 다시 만들기' : '블로그 글 만들기'}
+              </button>
+              {form.blog_markdown && <button style={s.small} onClick={() => setBlogEdit((v) => !v)}>{blogEdit ? '미리보기' : '고치기'}</button>}
+              {form.blog_markdown && <button style={s.small} onClick={() => copy(form.blog_markdown)}>전체 복사</button>}
+            </div>
+            {form.blog_markdown && (blogEdit
+              ? <textarea style={s.textarea('420px')} value={form.blog_markdown} onChange={set('blog_markdown')} />
+              : <div style={s.preview}><ReactMarkdown>{form.blog_markdown}</ReactMarkdown></div>)}
+            {form.blog_markdown && (
+              <div style={s.row}>
+                <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['blog_markdown'])}>저장</button>
+                <button style={s.btn(true, false)} onClick={() => setStep('thread')}>스레드로 →</button>
+              </div>
+            )}
+          </>
+        )}
+
+        {step === 'thread' && (
+          <>
+            <div style={s.h}>스레드</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div>
+                <div style={s.label}>샘플</div>
+                {piece.thread_sample ? <div style={s.pre}>{piece.thread_sample}</div> : <div style={s.hint}>아직 샘플이 없습니다.</div>}
+                <input style={{ ...s.input, marginTop: '8px' }} value={direction} onChange={(e) => setDirection(e.target.value)} placeholder="방향 메모 (선택): 예) 첫 줄을 질문으로" aria-label="스레드 방향 메모" />
+                <div style={{ ...s.row, marginTop: '8px' }}>
+                  <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={makeThread}>{busy === '스레드' ? '쓰는 중…' : piece.thread_sample ? '샘플 다시 만들기' : '샘플 만들기'}</button>
+                  {piece.thread_sample && <button style={s.small} onClick={() => setForm((f) => ({ ...f, thread_final: piece.thread_sample }))}>샘플을 내 글로 가져오기</button>}
+                </div>
+              </div>
+              <div>
+                <label style={s.label} htmlFor="pc-thread">내 글 (최종본) · {threadLen}/500자</label>
+                <textarea id="pc-thread" style={{ ...s.textarea('240px'), borderColor: threadLen > 500 ? 'var(--error)' : 'var(--border)' }} value={form.thread_final} onChange={set('thread_final')} />
+                <div style={{ ...s.row, marginTop: '8px' }}>
+                  <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['thread_final'])}>저장</button>
+                  {form.thread_final && <button style={s.small} onClick={() => copy(form.thread_final)}>복사</button>}
+                </div>
+              </div>
+            </div>
+            <div style={s.hint}>텍스트로 마쳐도 됩니다. 영상이 어울리는 글이면 쇼츠 대본으로 넘어가세요.</div>
+            <div style={s.row}><button style={s.btn(true, false)} onClick={() => setStep('short')}>쇼츠 대본으로 →</button></div>
+          </>
+        )}
+
+        {step === 'short' && (
+          <>
+            <div style={s.h}>쇼츠 대본</div>
+            <div style={s.hint}>
+              영상 파이프라인이 지금 그릴 수 있는 장면(그림, 글자 강조, 혈자리, 엔드카드)으로 9:16 대본을 씁니다.
+              3단계 렌더 연결 전까지는 YAML을 내려받아 맥의 pipeline/scripts/queue/에 넣으면 됩니다.
+            </div>
+            <div style={s.row}>
+              <button style={s.btn(true, !!busy || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || !(form.draft || form.blog_markdown).trim()} onClick={makeShort}>
+                {busy === '대본' ? '쓰는 중… (1~2분)' : form.short_yaml ? '대본 다시 만들기' : '쇼츠 대본 만들기'}
+              </button>
+              {form.short_yaml && <button style={s.small} onClick={downloadYaml}>YAML 내려받기</button>}
+              {form.short_yaml && <button style={s.small} onClick={() => copy(form.short_yaml)}>복사</button>}
+            </div>
+            {warnings.length > 0 && (
+              <div>
+                <div style={s.label}>확인할 것 {warnings.length}개</div>
+                {warnings.map((w) => <div key={w} style={s.warn}>· {w}</div>)}
+              </div>
+            )}
+            {form.short_yaml && (
+              <>
+                <textarea style={s.textarea('420px', true)} value={form.short_yaml} onChange={set('short_yaml')} aria-label="쇼츠 대본 YAML" spellCheck={false} />
+                <div style={s.row}>
+                  <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['short_yaml'], '대본을 저장하고 다시 검사했습니다.')}>저장하고 검사</button>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {error && <div style={s.err}>⚠ {error}</div>}
+        {msg && <div style={s.ok}>{msg}</div>}
+      </section>
+    </div>
+  )
+}
