@@ -175,4 +175,15 @@ VITE_SUPABASE_ANON_KEY=
 - API: `/api/pieces` 목록·생성·수정·삭제, `POST /:id/draft`(가벼운 모델), `/:id/blog`(강한 모델 + `backend/skills/naver-health-blog` 규칙과 주제 시트), `/:id/thread`(가벼운 모델, 500자), `/:id/short`(강한 모델, dr-balance-video v0.2 YAML).
 - 모델: `MATERIALS_LIGHT_MODEL`(기본 claude-haiku-5-5), `STUDIO_STRONG_MODEL`(기본 claude-opus-5-5). 모든 호출은 `ai_usage`에 기록되고 `AI_MONTHLY_CAP_USD`를 넘으면 402.
 - 쇼츠 대본은 저장할 때마다 다시 검사해 렌더러가 못 그리는 장면, 이미지 목록 누락, 혈자리 장면(검증 필요), 길이 30~60초 밖 등을 `short_warnings`로 보여 준다.
-- 3단계 전까지는 YAML을 내려받아 맥의 `pipeline/scripts/queue/`에 넣어 렌더한다.
+- YAML 내려받기는 그대로 두었다(맥 작업기 없이 손으로 렌더할 때).
+
+## 맥 렌더 연결 (3단계, 2026-12)
+
+작업실의 쇼츠 대본을 맥에서 렌더해 완성 영상을 작업실로 돌려받는다. 맥은 서버에 묻기만 하고, 맥으로 들어오는 접속은 없다.
+
+- DB: `backend/migrations/20261223_render_jobs.sql` — `render_jobs`(대기열), `render_workers`(맥별 마지막 연락), `claim_render_job()`(행을 잠그고 한 건 가져가기, 15분 소식 없는 작업은 대기열로, 세 번째면 실패), 비공개 `renders` 버킷.
+- 작업실 API `/api/render-jobs` (소유자): 보내기(`POST {pieceId}`, 보낸 순간 대본을 복사), 목록(완성 영상은 1시간 링크), 멈추기, 같은 대본으로 다시, 맥 연결 상태.
+- 맥 API `/api/render-worker` (맥 토큰): `claim`, `jobs/:id/progress`(멈춤 요청이면 `stop: true`), `upload-url`(저장소로 바로 올리는 주소), `complete`, `fail`.
+- 맥 토큰: `RENDER_WORKER_TOKENS=studio:<토큰>,macbook:<토큰>` (각 24자 이상). 이름 studio·macbook은 작업실에 "집 Mac Studio", "한의원 MacBook Pro"로 보인다.
+- 맥 쪽 작업기는 dr-balance-video의 `pipeline/tools/render-worker.js`.
+- Supabase 무료 요금제는 파일 한 개 50MB까지라, 그보다 큰 영상은 올리기에서 멈춘다.

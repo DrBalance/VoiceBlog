@@ -501,3 +501,20 @@ export function generatePieceThread(id, direction) {
   return piecesFetch(`/${id}/thread`, { method: 'POST', body: JSON.stringify({ direction }) })
 }
 export function generatePieceShort(id) { return piecesFetch(`/${id}/short`, { method: 'POST' }) }
+
+// ── 3단계 맥 렌더 연결 ──────────────────────────────────────
+async function renderFetch(path, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_URL}/api/render-jobs${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) await handleError(res)
+  return res.json()
+}
+
+export const listRenderJobs = (pieceId) => renderFetch(`?pieceId=${encodeURIComponent(pieceId)}`)
+export const sendToRender = (pieceId) => renderFetch('', { method: 'POST', body: JSON.stringify({ pieceId }) })
+export const cancelRenderJob = (id) => renderFetch(`/${id}/cancel`, { method: 'POST' })
+export const retryRenderJob = (id) => renderFetch(`/${id}/retry`, { method: 'POST' })
+export const listRenderWorkers = () => renderFetch('/workers')

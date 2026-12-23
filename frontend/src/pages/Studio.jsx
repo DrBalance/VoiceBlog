@@ -11,6 +11,7 @@ import {
   listPieces, createPiece, getPiece, updatePiece, deletePiece,
   generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort,
   listMaterials, transcribeAudio,
+  listRenderJobs, sendToRender, cancelRenderJob, retryRenderJob, listRenderWorkers,
 } from '../services/api'
 
 const STEPS = [
@@ -368,7 +369,7 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
             <div style={s.h}>쇼츠 대본</div>
             <div style={s.hint}>
               영상 파이프라인이 지금 그릴 수 있는 장면(그림, 글자 강조, 혈자리, 엔드카드)으로 9:16 대본을 씁니다.
-              3단계 렌더 연결 전까지는 YAML을 내려받아 맥의 pipeline/scripts/queue/에 넣으면 됩니다.
+              다 고쳤으면 아래에서 맥으로 렌더를 보내세요. 집과 한의원 맥 중 먼저 확인한 쪽이 맡습니다.
             </div>
             <div style={s.row}>
               <button style={s.btn(true, !!busy || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || !(form.draft || form.blog_markdown).trim()} onClick={makeShort}>
@@ -389,6 +390,14 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
                 <div style={s.row}>
                   <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['short_yaml'], '대본을 저장하고 다시 검사했습니다.')}>저장하고 검사</button>
                 </div>
+                <RenderPanel
+                  piece={piece}
+                  unsaved={form.short_yaml !== (piece.short_yaml || '')}
+                  saveFirst={async () => {
+                    const { piece: p } = await updatePiece(piece.id, { short_yaml: form.short_yaml })
+                    onChange(p)
+                  }}
+                />
               </>
             )}
           </>
@@ -397,6 +406,117 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
         {error && <div style={s.err}>⚠ {error}</div>}
         {msg && <div style={s.ok}>{msg}</div>}
       </section>
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────
+// 맥 렌더: 보내기, 진행 상황, 완성 영상
+// ─────────────────────────────────────────────────────────────
+const JOB_STATUS = {
+  queued: { text: '맥을 기다리는 중', color: 'var(--text-secondary)' },
+  rendering: { text: '렌더 중', color: 'var(--accent)' },
+  done: { text: '완성', color: 'var(--success)' },
+  failed: { text: '멈춤', color: 'var(--error)' },
+  cancelled: { text: '취소함', color: 'var(--text-muted)' },
+}
+
+function ago(iso) {
+  if (!iso) return '연결 기록 없음'
+  const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (sec < 60) return '방금 확인'
+  if (sec < 3600) return `${Math.floor(sec / 60)}분 전 확인`
+  if (sec < 86400) return `${Math.floor(sec / 3600)}시간 전 확인`
+  return `${Math.floor(sec / 86400)}일 전 확인`
+}
+
+function RenderPanel({ piece, unsaved, saveFirst }) {
+  const [jobs, setJobs] = useState([])
+  const [workers, setWorkers] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [showLog, setShowLog] = useState(null)
+
+  const load = useCallback(async () => {
+    try {
+      const [j, w] = await Promise.all([listRenderJobs(piece.id), listRenderWorkers()])
+      setJobs(j.jobs); setWorkers(w.workers)
+    } catch (e) { setError(e.message) }
+  }, [piece.id])
+
+  const active = jobs.some((j) => j.status === 'queued' || j.status === 'rendering')
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const t = setInterval(load, active ? 5000 : 30000)
+    return () => clearInterval(t)
+  }, [load, active])
+
+  const act = async (fn) => {
+    setBusy(true); setError('')
+    try { await fn(); await load() } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
+
+  const send = () => act(async () => {
+    if (unsaved) await saveFirst()
+    await sendToRender(piece.id)
+  })
+
+  const online = workers.filter((w) => w.last_seen_at && Date.now() - new Date(w.last_seen_at).getTime() < 2 * 60 * 1000)
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div style={s.h}>맥 렌더</div>
+      <div style={s.hint}>
+        {workers.length
+          ? workers.map((w) => `${w.label}: ${ago(w.last_seen_at)}`).join(' · ')
+          : '아직 연결된 맥이 없습니다. 맥에서 렌더 작업기를 켜면 여기에 보입니다.'}
+      </div>
+      <div style={s.row}>
+        <button style={s.btn(true, busy || active)} disabled={busy || active} onClick={send}>
+          {active ? '렌더가 진행 중입니다' : unsaved ? '저장하고 맥으로 렌더 보내기' : '맥으로 렌더 보내기'}
+        </button>
+        {!active && !online.length && workers.length > 0 && (
+          <span style={s.hint}>지금 켜져 있는 맥이 없어도 보내 두면, 먼저 켜지는 맥이 가져갑니다.</span>
+        )}
+      </div>
+      {error && <div style={s.err}>⚠ {error}</div>}
+      {jobs.map((j) => {
+        const st = JOB_STATUS[j.status] || { text: j.status, color: 'var(--text-secondary)' }
+        return (
+          <div key={j.id} style={{ padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--bg-hover)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ ...s.row, justifyContent: 'space-between' }}>
+              <div style={{ fontSize: '0.88rem', color: st.color, fontWeight: 600 }}>
+                {st.text}{j.status === 'rendering' && j.step ? ` · ${j.step}` : ''}
+              </div>
+              <div style={s.meta}>
+                {new Date(j.created_at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                {j.worker_label ? ` · ${j.worker_label}` : ''}
+                {j.attempts > 1 ? ` · ${j.attempts}번째 시도` : ''}
+              </div>
+            </div>
+            {j.error && <div style={s.warn}>{j.error}</div>}
+            {j.status === 'done' && j.video_url && (
+              <video src={j.video_url} controls playsInline style={{ width: '100%', maxWidth: '300px', borderRadius: '8px', background: '#000' }} />
+            )}
+            <div style={s.row}>
+              {j.status === 'done' && j.download_url && (
+                <a href={j.download_url} style={{ ...s.small, textDecoration: 'none' }}>MP4 내려받기</a>
+              )}
+              {(j.status === 'queued' || j.status === 'rendering') && (
+                <button style={s.small} disabled={busy} onClick={() => act(() => cancelRenderJob(j.id))}>렌더 멈추기</button>
+              )}
+              {(j.status === 'failed' || j.status === 'cancelled') && (
+                <button style={s.small} disabled={busy || active} onClick={() => act(() => retryRenderJob(j.id))}>같은 대본으로 다시</button>
+              )}
+              {j.log_tail && (
+                <button style={s.small} onClick={() => setShowLog(showLog === j.id ? null : j.id)}>{showLog === j.id ? '기록 닫기' : '맥 기록 보기'}</button>
+              )}
+            </div>
+            {showLog === j.id && <div style={{ ...s.pre, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '0.75rem' }}>{j.log_tail}</div>}
+          </div>
+        )
+      })}
     </div>
   )
 }
