@@ -17,6 +17,7 @@ const express = require('express');
 const yaml = require('js-yaml');
 const { authMiddleware, supabase } = require('../middleware/auth');
 const { generateText } = require('../services/claudeText');
+const { humanize } = require('../services/koreanStyle');
 
 const router = express.Router();
 const OWNER_EMAIL = 'drbalance@naver.com';
@@ -119,6 +120,17 @@ function findTopicSheet(topic, title) {
   return null;
 }
 
+// 사람 글처럼 쓰는 규칙 (skills/korean-human-style/SKILL.md 2장)
+const STYLE_SKILL = path.join(__dirname, '..', 'skills', 'korean-human-style', 'SKILL.md');
+function humanStyleRules() {
+  const md = fs.readFileSync(STYLE_SKILL, 'utf8');
+  const m = md.match(/<!-- rewrite-rules:start -->([\s\S]*?)<!-- rewrite-rules:end -->/);
+  return m ? m[1].trim() : '';
+}
+
+// 만든 글에 남은 기계 글자 흔적(보이지 않는 글자, 긴 줄표, 둥근 따옴표)만 지운다. 말은 건드리지 않는다
+const tidy = (text) => humanize(text, { fingerprintOnly: true }).text;
+
 // ── 목록·만들기·보기·고치기·지우기 ──────────────────────────
 router.get('/', handle(async (req, res) => {
   const { data, error } = await supabase.from('pieces')
@@ -186,10 +198,11 @@ router.post('/:id/draft', handle(async (req, res) => {
 - 에베 코지 선생 블로그 내용을 쓸 때는 "에베 코지 선생은 ~라고 말합니다"처럼 출처를 밝힙니다.
 - 흐름: 독자가 겪는 장면 → 왜 그럴까(원장의 관점) → 생활에서 살펴볼 것 → 정리.
 - 1,500~2,500자. 소제목 없이 문단으로. 원고 본문만 출력합니다.
+- "알아보겠습니다", "중요한 역할을 합니다", "많은 분들이", "결론적으로" 같은 상투어와 긴 줄표(—)를 쓰지 않습니다.
 
 ${block}`,
   });
-  res.json({ piece: await savePiece(req, { draft: text, stage: advance(p.stage, 'draft') }) });
+  res.json({ piece: await savePiece(req, { draft: tidy(text), stage: advance(p.stage, 'draft') }) });
 }));
 
 // ── 블로그 ──────────────────────────────────────────────────
@@ -201,6 +214,7 @@ router.post('/:id/blog', handle(async (req, res) => {
   const system = [
     readBlogSkill(),
     sheet ? `\n\n# 주제 시트: ${sheet.name}\n\n${sheet.text}` : '',
+    `\n\n# 사람 글처럼 쓰기\n\n${humanStyleRules()}`,
   ].join('');
 
   const { text } = await generateText({
@@ -213,7 +227,7 @@ router.post('/:id/blog', handle(async (req, res) => {
 ${materialsBlock(p)}`,
   });
 
-  const piece = await savePiece(req, { blog_markdown: text, stage: advance(p.stage, 'blog') });
+  const piece = await savePiece(req, { blog_markdown: tidy(text), stage: advance(p.stage, 'blog') });
   if (p.material_id) {
     await supabase.from('materials').update({ status: 'used', used_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq('id', p.material_id).eq('user_id', req.user.id).eq('status', 'unused');
@@ -240,12 +254,15 @@ router.post('/:id/thread', handle(async (req, res) => {
 - 마지막은 독자에게 묻는 한 문장으로 끝냅니다.
 - 원고에 없는 사실이나 수치를 지어내지 않습니다. 에베 코지 선생의 견해는 출처를 밝힙니다.
 - 진단이나 치료 효과를 단정하지 않습니다. 치료 결과·후기·전후 비교는 쓰지 않습니다.
-- 말투는 차분한 1인칭. 글 본문만 출력합니다.`,
+- 말투는 차분한 1인칭. 글 본문만 출력합니다.
+
+사람 글처럼 쓰기:
+${humanStyleRules()}`,
     prompt: `아래 글을 스레드 글 하나로 줄여 주세요.${direction ? `\n글쓴이의 방향 메모(반영하세요): ${direction}` : ''}
 
 ${base}`,
   });
-  res.json({ piece: await savePiece(req, { thread_sample: text, stage: advance(p.stage, 'thread') }) });
+  res.json({ piece: await savePiece(req, { thread_sample: tidy(text), stage: advance(p.stage, 'thread') }) });
 }));
 
 // ── 쇼츠 대본 (영상 파이프라인 v0.2 YAML) ───────────────────

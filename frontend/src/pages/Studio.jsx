@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocation, useNavigate, Link } from 'react-router-dom'
 import ReactMarkdown from 'react-markdown'
 import AudioInput from '../components/AudioInput'
+import { StylePanel, HookPanel } from '../components/StylePanel'
 import {
   listPieces, createPiece, getPiece, updatePiece, deletePiece,
   generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort,
@@ -334,6 +335,13 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
                 <button style={s.btn(true, false)} onClick={() => setStep('thread')}>스레드로 →</button>
               </div>
             )}
+            {form.blog_markdown && (
+              <StylePanel
+                text={form.blog_markdown}
+                kind="blog"
+                onApply={(t) => { setForm((f) => ({ ...f, blog_markdown: t })); setMsg('고친 글을 넣었습니다. 읽어 보시고 저장해 주세요.') }}
+              />
+            )}
           </>
         )}
 
@@ -359,6 +367,29 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
                 </div>
               </div>
             </div>
+            {form.thread_final.trim() && (
+              <>
+                <StylePanel
+                  text={form.thread_final}
+                  kind="thread"
+                  onApply={(t) => { setForm((f) => ({ ...f, thread_final: t })); setMsg('고친 글을 넣었습니다. 읽어 보시고 저장해 주세요.') }}
+                />
+                <HookPanel
+                  text={form.thread_final}
+                  kind="thread"
+                  onPick={(line) => {
+                    setForm((f) => {
+                      const rows = f.thread_final.split('\n')
+                      const i = rows.findIndex((r) => r.trim())
+                      if (i < 0) return { ...f, thread_final: line }
+                      rows[i] = line
+                      return { ...f, thread_final: rows.join('\n') }
+                    })
+                    setMsg('첫 줄을 바꿨습니다. 이어지는 문장과 맞는지 보시고 저장해 주세요.')
+                  }}
+                />
+              </>
+            )}
             <div style={s.hint}>텍스트로 마쳐도 됩니다. 영상이 어울리는 글이면 쇼츠 대본으로 넘어가세요.</div>
             <div style={s.row}><button style={s.btn(true, false)} onClick={() => setStep('short')}>쇼츠 대본으로 →</button></div>
           </>

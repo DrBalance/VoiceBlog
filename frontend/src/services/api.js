@@ -518,3 +518,22 @@ export const sendToRender = (pieceId) => renderFetch('', { method: 'POST', body:
 export const cancelRenderJob = (id) => renderFetch(`/${id}/cancel`, { method: 'POST' })
 export const retryRenderJob = (id) => renderFetch(`/${id}/retry`, { method: 'POST' })
 export const listRenderWorkers = () => renderFetch('/workers')
+
+// ── 글 점검 (AI 티 거르기 · 첫 줄 점수 · 잘 된 글 고르기) ──────
+async function styleFetch(path, options = {}) {
+  const headers = await getAuthHeader()
+  const res = await fetch(`${API_URL}/api/style${path}`, {
+    ...options,
+    headers: { ...headers, ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+  })
+  if (!res.ok) await handleError(res)
+  return res.json()
+}
+
+const postStyle = (path, body) => styleFetch(path, { method: 'POST', body: JSON.stringify(body) })
+export const checkStyle = (text, kind) => postStyle('/check', { text, kind })
+export const rewriteStyle = (text, kind) => postStyle('/rewrite', { text, kind })
+export const scoreHooks = (hooks) => postStyle('/hooks/score', { hooks })
+export const generateHooks = (text, kind) => postStyle('/hooks/generate', { text, kind })
+export const rankOutliers = (table) => postStyle('/outliers', { table })
+export const listHookFormulas = () => styleFetch('/formulas')
