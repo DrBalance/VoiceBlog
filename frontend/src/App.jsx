@@ -14,6 +14,7 @@ import Manual from './pages/Manual'
 import SugarzeroWrite from './pages/SugarzeroWrite'
 import Materials from './pages/Materials'
 import Studio from './pages/Studio'
+import StyleCheck from './pages/StyleCheck'
 
 const API_URL = import.meta.env.VITE_API_URL
 const OWNER_EMAIL = 'drbalance@naver.com'
@@ -143,6 +144,11 @@ export default function App() {
             </Link>
           )}
           {isOwner && (
+            <Link to="/style" style={{ ...styles.navLink(location.pathname === '/style'), textDecoration: 'none' }}>
+              글 점검
+            </Link>
+          )}
+          {isOwner && (
             <Link to="/materials" style={{ ...styles.navLink(location.pathname === '/materials'), textDecoration: 'none' }}>
               소재 창고
             </Link>
@@ -185,6 +191,7 @@ export default function App() {
           <Route path="/sugarzero" element={<SugarzeroWrite />} />
           <Route path="/materials" element={<Materials />} />
           <Route path="/studio" element={<Studio />} />
+          <Route path="/style" element={<StyleCheck />} />
         </Routes>
       </main>
     </CreditContext.Provider>

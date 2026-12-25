@@ -187,3 +187,14 @@ VITE_SUPABASE_ANON_KEY=
 - 맥 토큰: `RENDER_WORKER_TOKENS=studio:<토큰>,macbook:<토큰>` (각 24자 이상). 이름 studio·macbook은 작업실에 "집 Mac Studio", "한의원 MacBook Pro"로 보인다.
 - 맥 쪽 작업기는 dr-balance-video의 `pipeline/tools/render-worker.js`.
 - Supabase 무료 요금제는 파일 한 개 50MB까지라, 그보다 큰 영상은 올리기에서 멈춘다.
+
+## 글 점검 (2026-12)
+
+AI가 쓴 것처럼 읽히는 곳을 찾고, 첫 줄(훅)을 점수 매기고, 평소보다 잘 된 글을 골라 첫 줄 틀을 배운다. 공개 저장소 instagram-agent-skill(MIT)의 ig-human · ig-reel · ig-viral 방식을 한국어 한의원 글에 맞게 새로 만들었다(코드는 가져오지 않음).
+
+- 규칙과 단어 목록: `backend/skills/korean-human-style/` — `SKILL.md`, `ai-tells.json`(상투어·문장 모양·고칠 글자), `hooks.json`(첫 줄 틀 16가지, 의료광고로 뺀 틀 10가지).
+- 계산: `backend/services/koreanStyle.js` — API 호출 없이 글만 보고 계산. 다섯 가지 점검(문장 길이 변화, 구체성, 상투어, 기계 글자 흔적, 말투), 첫 줄 다섯 가지(길이, 구체성, 텐션, 앞머리, 독자 부르기), 계정 중앙값 대비 배수.
+- API `/api/style` (소유자): `check`, `rewrite`(가벼운 모델), `hooks/score`, `hooks/generate`(가벼운 모델), `outliers`, `formulas`.
+- 화면: 상단 메뉴 "글 점검"(`/style`), 작업실 블로그·스레드 단계 아래 점검 칸과 "첫 줄 3개 만들기".
+- 작업실이 원고·블로그·스레드 샘플을 만들 때 고쳐 쓰기 규칙을 프롬프트에 넣고, 결과의 보이지 않는 글자·긴 줄표·둥근 따옴표를 지운다.
+- 새 표나 환경 변수는 없다. 잘 된 글 표는 브라우저(localStorage)에만 남는다.

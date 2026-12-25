@@ -13,6 +13,7 @@ const adminRouter       = require('./routes/adminRouter');
 const publishRouter     = require('./routes/publish');
 const materialsRouter   = require('./routes/materials');
 const piecesRouter      = require('./routes/pieces');
+const styleRouter       = require('./routes/style');
 const { ownerRouter: renderJobsRouter, workerRouter: renderWorkerRouter } = require('./routes/renders');
 
 const app = express();
@@ -49,6 +50,7 @@ app.use('/api/admin',       adminRouter);
 app.use('/api/publish',     publishRouter);
 app.use('/api/materials',   materialsRouter);
 app.use('/api/pieces',      piecesRouter);
+app.use('/api/style',       styleRouter);
 app.use('/api/render-jobs', renderJobsRouter);
 app.use('/api/render-worker', renderWorkerRouter);
 
