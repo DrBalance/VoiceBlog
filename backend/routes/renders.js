@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const express = require('express');
 const yaml = require('js-yaml');
 const { authMiddleware, supabase } = require('../middleware/auth');
+const renderAssets = require('../services/renderAssets');
 
 const OWNER_EMAIL = 'drbalance@naver.com';
 const BUCKET = 'renders';
@@ -164,6 +165,37 @@ ownerRouter.post('/:id/retry', handle(async (req, res) => {
   res.json({ job: await withVideoUrl(data) });
 }));
 
+// 이 작업 대본의 그림 상태 (만들어 둔 그림은 1시간 미리보기 주소)
+ownerRouter.get('/:id/assets', handle(async (req, res) => {
+  const { data: job, error } = await supabase.from('render_jobs').select('id, yaml')
+    .eq('id', req.params.id).eq('user_id', req.user.id).single();
+  if (error || !job) throw httpError(404, '렌더 작업을 찾을 수 없습니다.');
+  const { assets, problems } = assetsOfYaml(job.yaml);
+  const list = await renderAssets.inspectAssets(req.user.id, assets);
+  const withUrls = await Promise.all(list.map(async (a) => ({
+    ...a, url: a.storagePath ? await renderAssets.signedUrl(a.storagePath, 3600) : null,
+  })));
+  res.json({ assets: withUrls, problems, costPerImageUsd: renderAssets.COST_USD });
+}));
+
+// 그림 다시 만들기: 저장한 그림을 지우면 다음 렌더 때 새로 만든다 (그 그림을 참고한 그림도 함께)
+ownerRouter.post('/assets/forget', handle(async (req, res) => {
+  const key = String(req.body?.cacheKey || '');
+  if (!/^(h|keep):[a-z0-9._-]{1,90}$/i.test(key)) throw httpError(400, '그림 열쇠가 올바르지 않습니다.');
+  const removed = await renderAssets.forgetAsset(req.user.id, key);
+  res.json({ removed });
+}));
+
+function assetsOfYaml(src) {
+  let doc;
+  try {
+    doc = yaml.load(src);
+  } catch (e) {
+    throw httpError(400, `대본 YAML을 읽지 못했습니다: ${e.message}`);
+  }
+  return renderAssets.normalizeAssets(doc);
+}
+
 // ═════════════════════════════════════════════════════════════
 // 맥용
 // ═════════════════════════════════════════════════════════════
@@ -243,6 +275,36 @@ workerRouter.post('/jobs/:id/upload-url', handle(async (req, res) => {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUploadUrl(storagePath, { upsert: true });
   if (error) throw error;
   res.json({ path: storagePath, signedUrl: data.signedUrl });
+}));
+
+// 렌더 전에: 이 작업 대본의 그림 목록과, 서버에 이미 있는지
+workerRouter.get('/jobs/:id/assets', handle(async (req, res) => {
+  const job = await loadWorkerJob(req);
+  if (job.status !== 'rendering') throw httpError(409, '진행 중인 작업이 아닙니다.');
+  const { data } = await supabase.from('render_jobs').select('yaml').eq('id', job.id).single();
+  const { assets, problems } = assetsOfYaml(data?.yaml || '');
+  const list = await renderAssets.inspectAssets(job.user_id, assets);
+  res.json({
+    assets: list.map((a) => ({ file: a.file, cached: a.cached, transparent: a.transparent, keep: a.keep, ref: a.ref })),
+    problems,
+  });
+}));
+
+// 그림 한 장 준비: 있으면 그대로, 없으면 만든다. 맥은 돌려받은 주소(2시간)에서 내려받는다.
+// 만드는 데 수십 초가 걸릴 수 있으니 맥은 넉넉히(3분) 기다린다.
+workerRouter.post('/jobs/:id/assets/ensure', handle(async (req, res) => {
+  const job = await loadWorkerJob(req);
+  if (job.status !== 'rendering') throw httpError(409, '진행 중인 작업이 아닙니다.');
+  const file = String(req.body?.file || '');
+  const { data } = await supabase.from('render_jobs').select('yaml').eq('id', job.id).single();
+  const { assets } = assetsOfYaml(data?.yaml || '');
+  const index = assets.findIndex((a) => a.file.toLowerCase() === file.toLowerCase());
+  if (index < 0) throw httpError(404, `대본에 "${file}" 그림이 없습니다.`);
+  await supabase.from('render_jobs').update({
+    step: `그림 준비 ${index + 1}/${assets.length}`, heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).eq('id', job.id).eq('status', 'rendering');
+  const out = await renderAssets.ensureAsset({ userId: job.user_id, assets, file, jobId: job.id });
+  res.json({ file: out.file, cached: out.cached, url: await renderAssets.signedUrl(out.storagePath, 7200) });
 }));
 
 workerRouter.post('/jobs/:id/complete', handle(async (req, res) => {

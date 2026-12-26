@@ -518,6 +518,8 @@ export const sendToRender = (pieceId) => renderFetch('', { method: 'POST', body:
 export const cancelRenderJob = (id) => renderFetch(`/${id}/cancel`, { method: 'POST' })
 export const retryRenderJob = (id) => renderFetch(`/${id}/retry`, { method: 'POST' })
 export const listRenderWorkers = () => renderFetch('/workers')
+export const listRenderAssets = (jobId) => renderFetch(`/${jobId}/assets`)
+export const forgetRenderAsset = (cacheKey) => renderFetch('/assets/forget', { method: 'POST', body: JSON.stringify({ cacheKey }) })
 
 // ── 글 점검 (AI 티 거르기 · 첫 줄 점수 · 잘 된 글 고르기) ──────
 async function styleFetch(path, options = {}) {
