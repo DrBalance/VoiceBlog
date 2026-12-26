@@ -18,6 +18,7 @@ const yaml = require('js-yaml');
 const { authMiddleware, supabase } = require('../middleware/auth');
 const { generateText } = require('../services/claudeText');
 const { humanize } = require('../services/koreanStyle');
+const renderAssets = require('../services/renderAssets');
 
 const router = express.Router();
 const OWNER_EMAIL = 'drbalance@naver.com';
@@ -290,9 +291,14 @@ meta:
   duration_target_sec: 45
   status: draft
   compliance_note: "의료광고 점검 결과 한 줄"
-required_assets:                  # image_full 장면의 그림마다 하나
-  - file: "파일명.png"
+required_assets:                  # image_full 장면의 그림마다 하나. 렌더할 때 서버가 이 프롬프트로 그림을 만든다
+  - file: "파일명.png"            # 영문 소문자·숫자·하이픈 + .png
     prompt: "이미지 생성 프롬프트 (한국 웹툰풍 일러스트, 글자 없음)"
+    # 선택 항목:
+    # transparent: true            # 오려 낸 인물·소품(투명 배경). 배경까지 있는 장면 그림이면 쓰지 않음
+    # size: "1024x1536"            # 1024x1024 | 1024x1536(기본) | 1536x1024
+    # ref: "앞 그림 파일명.png"     # 같은 사람·같은 옷으로 이어질 때, 처음 나온 그림을 가리킴
+    # keep: true                   # 영상마다 다시 쓰는 고정 그림(정리 파트 모델 등). 이름으로 한 번만 만든다
 
 장면 유형 (이것만 씁니다):
 - image_full: image: "파일명.png" — 장면 그림. 파일명은 required_assets에 꼭 등록
@@ -332,6 +338,7 @@ function checkShortYaml(src) {
   if (!scenes.length) warnings.push('scenes가 없습니다.');
   const stem = (f) => String(f || '').replace(/\.[a-z0-9]+$/i, '');
   const assets = new Set((doc.required_assets || []).map((a) => stem(a && a.file)));
+  renderAssets.normalizeAssets(doc).problems.forEach((p) => warnings.push(p));
   let total = 0;
   scenes.forEach((s, i) => {
     const n = i + 1;

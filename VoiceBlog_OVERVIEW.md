@@ -188,6 +188,18 @@ VITE_SUPABASE_ANON_KEY=
 - 맥 쪽 작업기는 dr-balance-video의 `pipeline/tools/render-worker.js`.
 - Supabase 무료 요금제는 파일 한 개 50MB까지라, 그보다 큰 영상은 올리기에서 멈춘다.
 
+### 렌더용 그림 (2026-12-26)
+
+맥이 렌더 전에 대본의 `required_assets` 그림을 서버에 요청하면, 서버가 OpenAI 이미지 API로 만들어 준다. 맥에는 OpenAI 키가 없어도 된다.
+
+- DB: `backend/migrations/20261226_render_assets.sql` — `render_assets`(사용자별 `cache_key`로 한 번 만든 그림을 다시 씀). 파일은 비공개 `renders` 버킷의 `assets/<user>/`.
+- 서비스: `backend/services/renderAssets.js` — 그림 목록 정리(`file`, `prompt`, 선택 `transparent`·`size`·`ref`·`keep`), 같은 그림 가리기(내용 해시, `keep`은 이름), `ref`는 앞 그림을 참고 이미지로 넣어 같은 사람으로 맞춤, 비용 기록과 한 달 상한(`aiBudget`).
+- 맥 API: `GET jobs/:id/assets`(목록과 서버에 있는지), `POST jobs/:id/assets/ensure {file}`(있으면 그대로, 없으면 만들고 2시간 내려받기 주소). 진행 표시는 "그림 준비 n/m".
+- 작업실 API: `GET /api/render-jobs/:id/assets`(미리보기 1시간 주소), `POST /api/render-jobs/assets/forget {cacheKey}`(지우면 다음 렌더 때 새로 만듦, 이 그림을 참고한 그림도 함께).
+- 화면: 렌더 목록의 "영상 그림 보기"에서 그림 확인, "다시 만들기".
+- 환경 변수: `RENDER_ASSET_MODEL`(비우면 `IMAGEGEN_MODEL`), `RENDER_ASSET_QUALITY`(기본 medium), `RENDER_ASSET_COST_USD`(어림 비용, 비우면 `AI_IMAGE_COST_USD`).
+- 맥 쪽 코드: `docs/mac-worker/render-assets-client.js`와 설명 `docs/mac-worker/README.md` — dr-balance-video `pipeline/tools/`에 복사해 쓴다.
+
 ## 글 점검 (2026-12)
 
 AI가 쓴 것처럼 읽히는 곳을 찾고, 첫 줄(훅)을 점수 매기고, 평소보다 잘 된 글을 골라 첫 줄 틀을 배운다. 공개 저장소 instagram-agent-skill(MIT)의 ig-human · ig-reel · ig-viral 방식을 한국어 한의원 글에 맞게 새로 만들었다(코드는 가져오지 않음).

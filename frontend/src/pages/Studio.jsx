@@ -13,6 +13,7 @@ import {
   generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort,
   listMaterials, transcribeAudio,
   listRenderJobs, sendToRender, cancelRenderJob, retryRenderJob, listRenderWorkers,
+  listRenderAssets, forgetRenderAsset,
 } from '../services/api'
 
 const STEPS = [
@@ -461,12 +462,56 @@ function ago(iso) {
   return `${Math.floor(sec / 86400)}일 전 확인`
 }
 
+// 렌더할 때 서버가 만든 그림. 마음에 안 드는 그림은 "다시 만들기"를 누르면 다음 렌더 때 새로 만든다.
+function JobAssets({ jobId }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+
+  const load = useCallback(async () => {
+    try { setData(await listRenderAssets(jobId)) } catch (e) { setError(e.message) }
+  }, [jobId])
+  useEffect(() => { load() }, [load])
+
+  const forget = async (a) => {
+    setBusy(a.cacheKey); setError('')
+    try { await forgetRenderAsset(a.cacheKey); await load() } catch (e) { setError(e.message) } finally { setBusy('') }
+  }
+
+  if (error) return <div style={s.err}>⚠ {error}</div>
+  if (!data) return <div style={s.hint}>그림 목록을 불러오는 중입니다.</div>
+  if (!data.assets.length) return <div style={s.hint}>이 대본에는 서버가 만들 그림(required_assets)이 없습니다.</div>
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <div style={s.hint}>
+        그림 {data.assets.length}장 · 만들어 둔 그림 {data.assets.filter((a) => a.cached).length}장 · 새로 만들 때 한 장 약 ${data.costPerImageUsd}
+        {' '}· 다시 만들기를 누른 그림은 렌더를 다시 보내면 새로 만듭니다
+      </div>
+      {data.problems?.map((p) => <div key={p} style={s.warn}>{p}</div>)}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+        {data.assets.map((a) => (
+          <div key={a.file} style={{ width: '120px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <div style={{ width: '120px', height: '160px', borderRadius: '8px', border: '1px solid var(--border)', background: 'repeating-conic-gradient(#ddd 0% 25%, #fff 0% 50%) 50% / 16px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+              {a.url ? <img src={a.url} alt={a.file} style={{ maxWidth: '100%', maxHeight: '100%' }} /> : <span style={s.meta}>렌더 때 만듦</span>}
+            </div>
+            <div style={{ ...s.meta, wordBreak: 'break-all' }}>{a.file}{a.keep ? ' · 고정' : ''}</div>
+            {a.cached && (
+              <button style={s.small} disabled={!!busy} onClick={() => forget(a)}>{busy === a.cacheKey ? '지우는 중' : '다시 만들기'}</button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function RenderPanel({ piece, unsaved, saveFirst }) {
   const [jobs, setJobs] = useState([])
   const [workers, setWorkers] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showLog, setShowLog] = useState(null)
+  const [showAssets, setShowAssets] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -543,8 +588,10 @@ function RenderPanel({ piece, unsaved, saveFirst }) {
               {j.log_tail && (
                 <button style={s.small} onClick={() => setShowLog(showLog === j.id ? null : j.id)}>{showLog === j.id ? '기록 닫기' : '맥 기록 보기'}</button>
               )}
+              <button style={s.small} onClick={() => setShowAssets(showAssets === j.id ? null : j.id)}>{showAssets === j.id ? '그림 닫기' : '영상 그림 보기'}</button>
             </div>
             {showLog === j.id && <div style={{ ...s.pre, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '0.75rem' }}>{j.log_tail}</div>}
+            {showAssets === j.id && <JobAssets jobId={j.id} />}
           </div>
         )
       })}
