@@ -190,6 +190,8 @@ VITE_SUPABASE_ANON_KEY=
 
 ### 쇼츠 대본: 연출안 → 대본 (2026-12-27)
 
+카메라·강조·소리(2026-12-28): 연출안 장면표에 카메라·강조·소리 칸과 음악 지도가 들어가고, 대본 YAML은 장면마다 `camera`·`focus`·`marks`(image_full), `text_in`(text_punch), `transition`, `sfx`, `music: off`, 최상위 `music: auto`를 쓴다. 이름은 `pieces.js`의 `MOTION`(dr-balance-video `templates/common/motion.js`의 메뉴와 같음)에 있는 것만 쓰고 `checkShortYaml`이 확인한다. 작업실 버튼은 "쇼츠 대본 다시 만들기"이며, 지금 대본을 지우기 전에 확인을 묻는다.
+
 `POST /api/pieces/:id/short`는 Claude를 두 번 부른다. ① `backend/skills/story-director/SKILL.md`(감독 지시문, dr-balance-video `pipeline/skills/story-director`를 한 번 호출용으로 줄인 것)로 연출안(한 문장, 질문, 짊어질 물건, 느낌 지도, 장면, 뺀 것, 원장님 확인할 것)을 쓰고 ② 그 연출안대로 v0.2 YAML을 쓴다. 연출안은 YAML 맨 위에 `#` 주석으로 붙어 작업실 대본 칸에서 함께 보이고, 파이프라인은 무시한다. 사용량 기록은 `studio_short_plan`, `studio_short`. 감독 스킬 원본을 고치면 이 줄인 판도 맞춰 고친다.
 
 영상 그림은 실사 사진 느낌이 기본이다. `renderAssets.finalPrompt`가 일러스트·도해를 직접 청하지 않은 프롬프트에 실사 지시문을 붙이고, 캐시 열쇠도 최종 프롬프트로 만든다(지시문이 바뀌면 새 그림). 카드뉴스(`ImageGen.jsx`의 웹툰풍 지시문, `routes/imageGen.js`의 기준 그림 첨부)는 그대로이며 영상 그림에는 쓰이지 않는다.
