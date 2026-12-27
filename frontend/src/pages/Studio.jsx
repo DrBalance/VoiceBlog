@@ -230,10 +230,13 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
     onChange(p); setMsg('스레드 샘플을 만들었습니다. 오른쪽에 원장님 말로 고쳐 쓰세요.')
   })
 
-  const makeShort = () => run('대본', async () => {
-    const { piece: p } = await generatePieceShort(piece.id)
-    adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 만들었습니다.')
-  })
+  const makeShort = () => {
+    if (form.short_yaml && !window.confirm('지금 대본을 지우고 연출안부터 새로 만들까요? 고친 내용은 사라집니다.')) return
+    return run('대본', async () => {
+      const { piece: p } = await generatePieceShort(piece.id)
+      adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 새로 만들었습니다. 맨 위 연출안과 장면별 카메라·소리를 확인해 보세요.')
+    })
+  }
 
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); setMsg('복사했습니다.') } catch { setError('복사하지 못했습니다.') }
@@ -400,12 +403,12 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
           <>
             <div style={s.h}>쇼츠 대본</div>
             <div style={s.hint}>
-              영상 파이프라인이 지금 그릴 수 있는 장면(그림, 글자 강조, 혈자리, 엔드카드)으로 9:16 대본을 씁니다.
+              감독 스킬로 연출안을 먼저 쓰고, 그대로 9:16 대본을 씁니다. 장면마다 카메라 움직임, 강조 표시, 효과음, 음악 끄는 곳까지 들어갑니다.
               다 고쳤으면 아래에서 맥으로 렌더를 보내세요. 집과 한의원 맥 중 먼저 확인한 쪽이 맡습니다.
             </div>
             <div style={s.row}>
               <button style={s.btn(true, !!busy || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || !(form.draft || form.blog_markdown).trim()} onClick={makeShort}>
-                {busy === '대본' ? '쓰는 중… (1~2분)' : form.short_yaml ? '대본 다시 만들기' : '쇼츠 대본 만들기'}
+                {busy === '대본' ? '연출안과 대본 쓰는 중… (2~3분)' : form.short_yaml ? '쇼츠 대본 다시 만들기' : '쇼츠 대본 만들기'}
               </button>
               {form.short_yaml && <button style={s.small} onClick={downloadYaml}>YAML 내려받기</button>}
               {form.short_yaml && <button style={s.small} onClick={() => copy(form.short_yaml)}>복사</button>}

@@ -284,18 +284,29 @@ function stripPlanComments(src) {
 // 지금 렌더러(render.js)가 그릴 수 있는 장면 유형만 쓴다
 const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'endcard'];
 const FX = ['sparkle', 'warning_pulse', 'surprise', 'underline_sweep', 'point_ripple', 'label_draw'];
+// 렌더러가 재생하는 움직임·소리 메뉴 (dr-balance-video pipeline/templates/common/motion.js와 같은 이름)
+const MOTION = {
+  camera: ['push_in', 'push_out', 'drift', 'pan_left', 'pan_right', 'pan_up', 'pan_down', 'focus', 'hold'],
+  marks: ['circle', 'arrow', 'underline', 'marker', 'callout', 'pulse', 'pain'],
+  text_in: ['rise', 'typewriter', 'slam', 'blur'],
+  transition: ['cut', 'fade', 'wipe', 'match'],
+  sfx: ['whoosh', 'click', 'pop', 'impact', 'riser', 'ding'],
+};
 
 const SHORT_SYSTEM = `당신은 한의원 채널의 쇼츠(9:16, 35~55초) 대본 작가입니다. 결과는 영상 파이프라인이 그대로 읽는 YAML입니다.
 
 YAML 형식:
 type: acupoint 또는 lowcarb      # 당질제한·식사 주제는 lowcarb, 그 밖은 acupoint
 title: "영상 제목"
+music: auto                       # 항상 이 값. 잔잔한 배경 음악이 깔린다
 grok_clip: "TODO — 그록 클립 파일명 지정 필요"   # 항상 이 값
 scenes:                           # 6~9개
   - type: 장면 유형
     duration: 초 (3~6)            # 원장 확정 전 초안값
     narration: "진료실에서 말하듯 한 문장"
-    fx: [효과]                    # 선택, 0~2개
+    transition: fade              # 선택. 이 장면으로 들어오는 전환
+    sfx: whoosh                   # 선택. 효과음 이름 또는 [{ name: impact, t: 1.2 }] (t = 장면 시작 뒤 초)
+    music: off                    # 선택. 이 장면 동안 음악을 끔(의도한 멈춤)
     ...유형별 필드
 meta:
   id: "영문-소문자-하이픈-슬러그"
@@ -323,12 +334,22 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
 
 장면 유형 (이것만 씁니다):
 - image_full: image: "파일명.png" — 장면 그림. 파일명은 required_assets에 꼭 등록
+    camera: push_in | push_out | drift | pan_left | pan_right | pan_up | pan_down | focus | hold
+    focus: [x, y]                 # camera: focus일 때 확대할 곳(화면 비율 0~1, 왼쪽 위가 [0,0]), zoom: 1.3~1.6
+    marks:                        # 강조 표시 0~2개. 그림 속 위치를 화면 비율로
+      - { type: circle | arrow | underline | marker | callout | pulse | pain, at: [x, y], t: 초, to: [x, y], w: 0.1~0.5, text: "callout 라벨 10자" }
 - text_punch: text: "16자 이내", style: emphasis | question | quote — 글자 단독 강조
+    text_in: rise | typewriter | slam | blur   # 글자 등장. 질문은 typewriter, 뒤집는 한 줄은 slam(한 번만)
 - point_reveal: image: "인체 부위 파일명", points: ["혈자리 이름"] — 원고에 혈자리 이름이 나올 때만
 - point_detail: point: "혈자리 이름" — 원고에 혈자리 이름이 나올 때만. 이름만 쓰고 코드(GB41 등)는 쓰지 않음
 - endcard: 마지막 장면 하나, narration은 다음 영상을 기대하게 하는 한 문장
 
-효과(fx) 이름: ${FX.join(', ')}
+카메라·강조·소리 (연출안의 카메라·강조·소리 칸을 그대로 옮깁니다):
+- camera는 그림 장면의 절반쯤에만 겁니다. 나머지는 hold. 뒤집기 직전 push_in, 아픈 곳은 focus, 답이 놓인 뒤 push_out.
+- marks의 at은 그 그림에서 가리킬 곳입니다. 인물이 가운데 서 있는 세로 그림이면 허리는 [0.5, 0.52], 손목은 [0.38, 0.55], 어깨는 [0.42, 0.32] 정도입니다.
+- 효과음은 장면당 하나까지, 전체 4~6개. 가장 센 순간 바로 앞 멈춤 장면에 music: off를 한 번 둡니다.
+- 전환은 기본이 그냥 넘김입니다. fade는 분위기가 바뀔 때만.
+- 이름은 위 목록에 있는 것만 씁니다.
 
 원칙:
 - 첫 장면은 독자가 겪는 장면이나 질문으로 3초 안에 멈추게 합니다. 인사·병원 이름으로 시작하지 않습니다.
@@ -371,6 +392,18 @@ function checkShortYaml(src) {
     if (s?.type === 'image_full' && s.image && !assets.has(stem(s.image))) warnings.push(`${n}번 장면 그림 "${s.image}"가 required_assets에 없습니다.`);
     if (s?.type === 'text_punch' && String(s.text || '').length > 20) warnings.push(`${n}번 장면 글자가 20자를 넘어 화면에서 두 줄 이상이 됩니다.`);
     (s?.fx || []).forEach((f) => { if (!FX.includes(f)) warnings.push(`${n}번 장면 효과 "${f}"는 없는 이름입니다.`); });
+    if (s?.camera && !MOTION.camera.includes(s.camera)) warnings.push(`${n}번 장면 카메라 "${s.camera}"는 없는 이름입니다.`);
+    if (s?.camera && s.type !== 'image_full') warnings.push(`${n}번 장면 카메라는 그림 장면(image_full)에서만 움직입니다.`);
+    (Array.isArray(s?.marks) ? s.marks : []).forEach((m, k) => {
+      if (!m || !MOTION.marks.includes(m.type)) warnings.push(`${n}번 장면 강조 ${k + 1}번 "${m && m.type}"는 없는 이름입니다.`);
+      else if (!Array.isArray(m.at)) warnings.push(`${n}번 장면 강조 ${k + 1}번에 위치(at)가 없어 가운데에 그려집니다.`);
+    });
+    if (s?.text_in && !MOTION.text_in.includes(s.text_in)) warnings.push(`${n}번 장면 글자 등장 "${s.text_in}"는 없는 이름입니다.`);
+    if (s?.transition && !MOTION.transition.includes(s.transition)) warnings.push(`${n}번 장면 전환 "${s.transition}"는 없는 이름입니다.`);
+    (Array.isArray(s?.sfx) ? s.sfx : s?.sfx ? [s.sfx] : []).forEach((x) => {
+      const name = typeof x === 'string' ? x : x && x.name;
+      if (!MOTION.sfx.includes(name)) warnings.push(`${n}번 장면 효과음 "${name}"는 없는 이름입니다.`);
+    });
     if (s?.type === 'point_detail' || s?.type === 'point_reveal') {
       warnings.push(`${n}번 장면 혈자리는 맥의 acupoints.json에 확인(verified)된 것만 그려집니다.`);
     }
