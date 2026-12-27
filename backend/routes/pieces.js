@@ -282,7 +282,7 @@ function stripPlanComments(src) {
   return String(src || '').replace(/^# ── 연출안[\s\S]*?# ── 대본 ──\n?/, '');
 }
 // 지금 렌더러(render.js)가 그릴 수 있는 장면 유형만 쓴다
-const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'diagram', 'endcard'];
+const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'diagram', 'collage', 'endcard'];
 // diagram 장면의 몸 그림 부위 이름 (dr-balance-video pipeline/templates/scenes/diagram.js BODY와 같은 이름)
 const BODY_PARTS = ['머리', '얼굴', '목', '어깨', '가슴', '명치', '위', '옆구리', '배꼽', '배', '아랫배', '허리', '골반', '손목', '손', '팔꿈치', '허벅지', '무릎', '종아리', '발목', '발'];
 const FX = ['sparkle', 'warning_pulse', 'surprise', 'underline_sweep', 'point_ripple', 'label_draw'];
@@ -291,8 +291,8 @@ const MOTION = {
   camera: ['push_in', 'push_out', 'drift', 'pan_left', 'pan_right', 'pan_up', 'pan_down', 'focus', 'hold'],
   marks: ['circle', 'arrow', 'underline', 'marker', 'callout', 'pulse', 'pain'],
   text_in: ['rise', 'typewriter', 'slam', 'blur'],
-  transition: ['cut', 'fade', 'wipe', 'match'],
-  sfx: ['whoosh', 'click', 'pop', 'impact', 'riser', 'ding'],
+  transition: ['cut', 'fade', 'wipe', 'match', 'zoom'],
+  sfx: ['whoosh', 'click', 'pop', 'impact', 'riser', 'ding', 'paper', 'tape', 'pen', 'slide'],
 };
 
 const SHORT_SYSTEM = `당신은 한의원 채널의 쇼츠(9:16, 35~55초) 대본 작가입니다. 결과는 영상 파이프라인이 그대로 읽는 YAML입니다.
@@ -353,6 +353,15 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
     labels: [{ at: 명치, text: "소화는 잘 됨" }]   # 선택. 0~3개, 12자 이내
     flow_color: water                       # 선택. 물·붓기는 water(파랑), 기운·혈은 생략(주황)
     부위 이름: ${BODY_PARTS.join(', ')}
+- collage: Vox식 종이 콜라주. 종이 질감의 큰 판(화면 가로 3장 × 세로 2장) 위에 오려 낸 그림과 쪽지를 붙이고, 같은 board의 다음 장면에서는 카메라가 판 위를 옮겨 간다. 앞 장면에 붙인 것은 그대로 남는다
+    board: body                             # 판 이름. 같은 이름 장면이 한 판을 쓴다
+    items: [{ image: "파일명.png", at: [x, y], w: 0.15, rot: -4, enter: drop }]   # 0~3개. at = 판 비율, w = 판 가로 비율(0.1~0.25), enter: drop | slide | pop
+    notes: [{ text: "반지가 꽉", at: [x, y], rot: 3, circle: true }]            # 종이 쪽지 0~2개, 10자 이내. circle: 펜 동그라미
+    lines: [{ from: [x, y], to: [x, y] }]   # 펜 화살표 0~2개. 앞 장면 그림 → 이번 그림을 잇는 데 쓴다
+    look: [x, y]                            # 선택. 카메라가 볼 자리. 없으면 이번에 붙인 것들의 가운데
+    zoom: 0.55                              # 선택. 판을 넓게 보여 줄 때(모아 놓은 것을 한눈에). 기본 1
+    판 배치: 한 장면 것은 가로 0.3 안에 모으고, 다음 장면 것은 옆(가로 +0.25~0.35)에 둔다. 쪽지는 그림 위쪽에 둔다(아래쪽은 자막 자리)
+    items의 그림은 required_assets에 transparent: true 컷아웃으로 등록. 효과음(종이·테이프·펜)은 자동으로 붙는다
 - endcard: 마지막 장면 하나, narration은 다음 영상을 기대하게 하는 한 문장
 
 카메라·강조·소리 (연출안의 카메라·강조·소리 칸을 그대로 옮깁니다):
@@ -367,6 +376,8 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
 - 첫 장면은 독자가 겪는 장면이나 질문으로 3초 안에 멈추게 합니다. 인사·병원 이름으로 시작하지 않습니다.
 - 한 장면 = 한 생각. 그림 장면과 글자 장면을 번갈아 리듬을 만듭니다. 한 장면은 한 문장, 2~5초.
 - 원리를 말하는 대목("왜 그런지")은 글자 카드 대신 diagram 장면 하나로 보여 줍니다. 영상마다 한 번.
+- 증상·단서를 모으는 대목은 collage 장면 2~4개를 한 판에 이어 씁니다. 증상이 하나씩 판에 붙고 펜 화살표로 이어지다, 마지막 장면에서 zoom: 0.55로 넓게 보여 준 뒤, 다음 diagram 장면을 transition: zoom으로 넣어 판 속으로 뚫고 들어갑니다(앞 장면이 마지막에 붙인 그림으로 들어감).
+- 생활 장면은 image_full 컷으로, 몸속·원리는 collage 판과 diagram 이동으로 나눕니다.
 - 원고에 없는 의학적 주장·수치를 만들지 않습니다. 치료 효과를 약속하지 않고, 후기·전후 비교를 쓰지 않습니다.
 - narration 전체를 소리 내 읽으면 duration 합과 비슷해야 합니다(초당 약 4~5음절).
 - 연출안이 주어지면 그 장면 순서·내레이션·짊어질 물건·멈춤을 그대로 따릅니다. 연출안의 의도한 멈춤은 narration 없는 장면(같은 그림, 1~1.5초)으로 넣습니다.
@@ -417,6 +428,19 @@ function checkShortYaml(src) {
       const name = typeof x === 'string' ? x : x && x.name;
       if (!MOTION.sfx.includes(name)) warnings.push(`${n}번 장면 효과음 "${name}"는 없는 이름입니다.`);
     });
+    if (s?.type === 'collage') {
+      const items = Array.isArray(s.items) ? s.items : [];
+      const notes = Array.isArray(s.notes) ? s.notes : [];
+      if (!items.length && !notes.length) warnings.push(`${n}번 콜라주 장면에 붙일 그림(items)이나 쪽지(notes)가 없습니다.`);
+      items.forEach((it, k) => {
+        if (!it?.image) warnings.push(`${n}번 콜라주 그림 ${k + 1}번에 image가 없습니다.`);
+        else if (!assets.has(stem(it.image))) warnings.push(`${n}번 콜라주 그림 "${it.image}"가 required_assets에 없습니다.`);
+        else if (!(doc.required_assets || []).some((a) => stem(a?.file) === stem(it.image) && a.transparent === true)) {
+          warnings.push(`${n}번 콜라주 그림 "${it.image}"는 오려 붙이므로 transparent: true로 만드는 게 좋습니다.`);
+        }
+      });
+      notes.forEach((nt) => { if (String(nt?.text || '').length > 12) warnings.push(`${n}번 콜라주 쪽지 "${nt.text}"가 12자를 넘습니다.`); });
+    }
     if (s?.type === 'diagram') {
       const isPart = (v) => (typeof v === 'string' && BODY_PARTS.includes(v.trim())) || (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number'));
       const flow = Array.isArray(s.flow) ? s.flow : [];
