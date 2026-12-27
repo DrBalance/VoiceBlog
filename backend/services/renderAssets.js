@@ -81,8 +81,14 @@ function normalizeAssets(doc) {
   return { assets, problems };
 }
 
+// 영상 그림은 실사 사진 느낌이 기본이다(카드뉴스의 웹툰풍 지시문·기준 그림은 쓰지 않는다).
+// 프롬프트가 일러스트·도해를 직접 청하면 그대로 둔다.
+const DRAWN = /illustrat|drawing|diagram|cartoon|webtoon|sketch|line art|일러스트|그림체|손그림|도해|웹툰|만화/i;
+const PHOTO_STYLE = 'Style: photorealistic photograph, natural skin and materials, soft studio lighting. Not an illustration, not cartoon, anime or webtoon style.';
+
 function finalPrompt(asset, hasRef) {
   const parts = [asset.prompt];
+  if (!DRAWN.test(asset.prompt)) parts.push(PHOTO_STYLE);
   if (hasRef) parts.push('A reference image is provided: keep the same person, face, hair and clothes, and the same photographic style.');
   parts.push('No text, letters, numbers, logos or watermarks in the image.');
   parts.push(asset.transparent
@@ -95,7 +101,7 @@ function finalPrompt(asset, hasRef) {
 function cacheKey(asset, refKey) {
   if (asset.keep) return `keep:${asset.file.toLowerCase()}`;
   const h = crypto.createHash('sha256')
-    .update([MODEL, asset.prompt, asset.size, asset.transparent ? 't' : 'o', refKey || ''].join('\n'))
+    .update([MODEL, finalPrompt(asset, !!refKey), asset.size, asset.transparent ? 't' : 'o', refKey || ''].join('\n'))
     .digest('hex');
   return `h:${h.slice(0, 40)}`;
 }
