@@ -26,8 +26,9 @@ class AiTextError extends Error {
  * @param {string} p.userId
  * @param {number} [p.maxTokens]
  * @param {string} [p.effort]   low | medium | high
+ * @param {Array<{mediaType:string,data:string}>} [p.images]  함께 볼 그림(base64). 글 앞에 붙는다
  */
-async function generateText({ tier, system, prompt, feature, userId, maxTokens, effort }) {
+async function generateText({ tier, system, prompt, feature, userId, maxTokens, effort, images }) {
   const strong = tier === 'strong';
   const model = strong ? STRONG_MODEL : LIGHT_MODEL;
   await budget.assertBudget(strong ? 0.3 : 0.02);
@@ -37,7 +38,15 @@ async function generateText({ tier, system, prompt, feature, userId, maxTokens, 
     max_tokens: maxTokens || (strong ? 32000 : 8000),
     output_config: { effort: effort || (strong ? 'medium' : 'low') },
     system,
-    messages: [{ role: 'user', content: prompt }],
+    messages: [{
+      role: 'user',
+      content: Array.isArray(images) && images.length
+        ? [
+          ...images.map((im) => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.data } })),
+          { type: 'text', text: prompt },
+        ]
+        : prompt,
+    }],
   };
   // 긴 글은 스트리밍으로 받아 시간 초과를 피한다
   const message = await client.messages.stream(body).finalMessage();

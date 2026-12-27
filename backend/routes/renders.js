@@ -13,6 +13,7 @@ const express = require('express');
 const yaml = require('js-yaml');
 const { authMiddleware, supabase } = require('../middleware/auth');
 const renderAssets = require('../services/renderAssets');
+const placeMarks = require('../services/placeMarks');
 
 const OWNER_EMAIL = 'drbalance@naver.com';
 const BUCKET = 'renders';
@@ -305,6 +306,28 @@ workerRouter.post('/jobs/:id/assets/ensure', handle(async (req, res) => {
   }).eq('id', job.id).eq('status', 'rendering');
   const out = await renderAssets.ensureAsset({ userId: job.user_id, assets, file, jobId: job.id });
   res.json({ file: out.file, cached: out.cached, url: await renderAssets.signedUrl(out.storagePath, 7200) });
+}));
+
+// 그림이 다 준비된 뒤 한 번: Claude가 그림을 보고 확대할 곳·강조 표시 위치를 맞춘 대본을 돌려준다.
+// 고친 대본은 작업에 저장해 다시 하기 때 또 부르지 않는다. 실패해도 렌더는 원래 대본으로 계속한다.
+workerRouter.post('/jobs/:id/place', handle(async (req, res) => {
+  const job = await loadWorkerJob(req);
+  if (job.status !== 'rendering') throw httpError(409, '진행 중인 작업이 아닙니다.');
+  const { data } = await supabase.from('render_jobs').select('yaml').eq('id', job.id).single();
+  await supabase.from('render_jobs').update({
+    step: '그림 보고 위치 맞추기', heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).eq('id', job.id).eq('status', 'rendering');
+  let out;
+  try {
+    out = await placeMarks.placeScript({ userId: job.user_id, yamlText: data?.yaml || '' });
+  } catch (err) {
+    return res.json({ yaml: null, changed: 0, notes: [], error: String(err.message || err).slice(0, 300) });
+  }
+  if (out.yaml) {
+    await supabase.from('render_jobs').update({ yaml: out.yaml, updated_at: new Date().toISOString() })
+      .eq('id', job.id).eq('status', 'rendering');
+  }
+  res.json(out);
 }));
 
 workerRouter.post('/jobs/:id/complete', handle(async (req, res) => {

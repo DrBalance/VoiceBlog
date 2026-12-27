@@ -208,6 +208,13 @@ VITE_SUPABASE_ANON_KEY=
 - 환경 변수: `RENDER_ASSET_MODEL`(비우면 `IMAGEGEN_MODEL`), `RENDER_ASSET_QUALITY`(기본 medium), `RENDER_ASSET_COST_USD`(어림 비용, 비우면 `AI_IMAGE_COST_USD`).
 - 맥 쪽 코드: `docs/mac-worker/render-assets-client.js`와 설명 `docs/mac-worker/README.md` — dr-balance-video `pipeline/tools/`에 복사해 쓴다.
 
+### 그림 보고 위치 맞추기 (2026-12-27)
+
+- 맥이 그림을 다 받은 뒤 `POST /api/render-worker/jobs/:id/place`를 한 번 부른다. `services/placeMarks.js`가 장면 그림을 영상 화면과 같게(9:16 가운데 꽉 채움) 자르고 0.1 눈금을 그려, 장면별 내레이션·강조 표시와 함께 Claude(강한 모델, 그림 입력)에 보내고, 돌려받은 좌표로 `focus`·`marks[].at`·`to`만 고친다.
+- 고친 대본은 `render_jobs.yaml`에 저장하고 맨 위에 `# 그림 보고 위치 맞춤` 줄을 단다(다시 하기 때 또 부르지 않음). 실패해도 렌더는 원래 대본으로 계속한다. 사용 금액은 `render_place`로 기록.
+- v0.2 대본의 image_full 장면만, 서버에 저장된 그림만 다룬다.
+- 쇼츠 대본 지시문: 장면 8~12개·2~5초, 자막 핵심 단어 `key`, 기전 그림 장면 `diagram`(부위 이름으로 흐름·막힘·부음), 짧은 박자(`beats`, 3초 넘는 그림 장면은 렌더러가 자동으로 나눔).
+
 ## 글 점검 (2026-12)
 
 AI가 쓴 것처럼 읽히는 곳을 찾고, 첫 줄(훅)을 점수 매기고, 평소보다 잘 된 글을 골라 첫 줄 틀을 배운다. 공개 저장소 instagram-agent-skill(MIT)의 ig-human · ig-reel · ig-viral 방식을 한국어 한의원 글에 맞게 새로 만들었다(코드는 가져오지 않음).

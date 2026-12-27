@@ -282,7 +282,9 @@ function stripPlanComments(src) {
   return String(src || '').replace(/^# ── 연출안[\s\S]*?# ── 대본 ──\n?/, '');
 }
 // 지금 렌더러(render.js)가 그릴 수 있는 장면 유형만 쓴다
-const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'endcard'];
+const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'diagram', 'endcard'];
+// diagram 장면의 몸 그림 부위 이름 (dr-balance-video pipeline/templates/scenes/diagram.js BODY와 같은 이름)
+const BODY_PARTS = ['머리', '얼굴', '목', '어깨', '가슴', '명치', '위', '옆구리', '배꼽', '배', '아랫배', '허리', '골반', '손목', '손', '팔꿈치', '허벅지', '무릎', '종아리', '발목', '발'];
 const FX = ['sparkle', 'warning_pulse', 'surprise', 'underline_sweep', 'point_ripple', 'label_draw'];
 // 렌더러가 재생하는 움직임·소리 메뉴 (dr-balance-video pipeline/templates/common/motion.js와 같은 이름)
 const MOTION = {
@@ -300,10 +302,11 @@ type: acupoint 또는 lowcarb      # 당질제한·식사 주제는 lowcarb, 그
 title: "영상 제목"
 music: auto                       # 항상 이 값. 잔잔한 배경 음악이 깔린다
 grok_clip: "TODO — 그록 클립 파일명 지정 필요"   # 항상 이 값
-scenes:                           # 6~9개
+scenes:                           # 8~12개
   - type: 장면 유형
-    duration: 초 (3~6)            # 원장 확정 전 초안값
+    duration: 초 (2~5)            # 원장 확정 전 초안값
     narration: "진료실에서 말하듯 한 문장"
+    key: "막힌"                   # 선택. 자막에서 색으로 띄울 핵심 단어(내레이션에 그대로 있는 말, 장면당 하나)
     transition: fade              # 선택. 이 장면으로 들어오는 전환
     sfx: whoosh                   # 선택. 효과음 이름 또는 [{ name: impact, t: 1.2 }] (t = 장면 시작 뒤 초)
     music: off                    # 선택. 이 장면 동안 음악을 끔(의도한 멈춤)
@@ -342,18 +345,28 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
     text_in: rise | typewriter | slam | blur   # 글자 등장. 질문은 typewriter, 뒤집는 한 줄은 slam(한 번만)
 - point_reveal: image: "인체 부위 파일명", points: ["혈자리 이름"] — 원고에 혈자리 이름이 나올 때만
 - point_detail: point: "혈자리 이름" — 원고에 혈자리 이름이 나올 때만. 이름만 쓰고 코드(GB41 등)는 쓰지 않음
+- diagram: "왜 그런지"를 보여 주는 기전 그림. 크림색 바탕의 사람 실루엣 위에서 흐름이 점으로 흐르다 막히고 붓는다
+    title: "왜 붓나?"                       # 위쪽 제목, 12자 이내
+    flow: [명치, 배꼽, 아랫배, 무릎, 발목]   # 흐름 길. 부위 이름 2~6개(아래 목록) 또는 [x, y]
+    block: 아랫배                           # 선택. 막히는 곳(flow 위). X가 꽂히고 점들이 쌓인다
+    swell: [종아리, 발목]                    # 선택. 부어오르는 곳
+    labels: [{ at: 명치, text: "소화는 잘 됨" }]   # 선택. 0~3개, 12자 이내
+    flow_color: water                       # 선택. 물·붓기는 water(파랑), 기운·혈은 생략(주황)
+    부위 이름: ${BODY_PARTS.join(', ')}
 - endcard: 마지막 장면 하나, narration은 다음 영상을 기대하게 하는 한 문장
 
 카메라·강조·소리 (연출안의 카메라·강조·소리 칸을 그대로 옮깁니다):
 - camera는 그림 장면의 절반쯤에만 겁니다. 나머지는 hold. 뒤집기 직전 push_in, 아픈 곳은 focus, 답이 놓인 뒤 push_out.
-- marks의 at은 그 그림에서 가리킬 곳입니다. 인물이 가운데 서 있는 세로 그림이면 허리는 [0.5, 0.52], 손목은 [0.38, 0.55], 어깨는 [0.42, 0.32] 정도입니다.
+- marks의 at은 그 그림에서 가리킬 곳입니다. 인물이 가운데 서 있는 세로 그림이면 허리는 [0.5, 0.52], 손목은 [0.38, 0.55], 어깨는 [0.42, 0.32] 정도입니다. 렌더 직전에 Claude가 그림을 보고 focus·at·to를 다시 맞추므로, 그 장면에서 가리킬 부위를 내레이션에 분명히 말하고 focus를 꼭 적습니다.
+- 그림 장면이 3초를 넘으면 렌더러가 2~2.5초마다 같은 그림을 넓게·가깝게 다시 잡습니다(짧은 박자). 순서를 직접 정할 때만 beats: [{ t: 0, shot: wide }, { t: 1.8, shot: close }]를 씁니다(shot: wide | medium | close). 의도한 멈춤 장면은 camera: hold로 둡니다.
 - 효과음은 장면당 하나까지, 전체 4~6개. 가장 센 순간 바로 앞 멈춤 장면에 music: off를 한 번 둡니다.
 - 전환은 기본이 그냥 넘김입니다. fade는 분위기가 바뀔 때만.
 - 이름은 위 목록에 있는 것만 씁니다.
 
 원칙:
 - 첫 장면은 독자가 겪는 장면이나 질문으로 3초 안에 멈추게 합니다. 인사·병원 이름으로 시작하지 않습니다.
-- 한 장면 = 한 생각. 그림 장면과 글자 장면을 번갈아 리듬을 만듭니다.
+- 한 장면 = 한 생각. 그림 장면과 글자 장면을 번갈아 리듬을 만듭니다. 한 장면은 한 문장, 2~5초.
+- 원리를 말하는 대목("왜 그런지")은 글자 카드 대신 diagram 장면 하나로 보여 줍니다. 영상마다 한 번.
 - 원고에 없는 의학적 주장·수치를 만들지 않습니다. 치료 효과를 약속하지 않고, 후기·전후 비교를 쓰지 않습니다.
 - narration 전체를 소리 내 읽으면 duration 합과 비슷해야 합니다(초당 약 4~5음절).
 - 연출안이 주어지면 그 장면 순서·내레이션·짊어질 물건·멈춤을 그대로 따릅니다. 연출안의 의도한 멈춤은 narration 없는 장면(같은 그림, 1~1.5초)으로 넣습니다.
@@ -404,6 +417,13 @@ function checkShortYaml(src) {
       const name = typeof x === 'string' ? x : x && x.name;
       if (!MOTION.sfx.includes(name)) warnings.push(`${n}번 장면 효과음 "${name}"는 없는 이름입니다.`);
     });
+    if (s?.type === 'diagram') {
+      const isPart = (v) => (typeof v === 'string' && BODY_PARTS.includes(v.trim())) || (Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === 'number'));
+      const flow = Array.isArray(s.flow) ? s.flow : [];
+      if (flow.length < 2) warnings.push(`${n}번 기전 그림에 흐름 길(flow)이 2곳 이상 없어 기본 길(명치→발목)로 그립니다.`);
+      flow.forEach((v) => { if (!isPart(v)) warnings.push(`${n}번 기전 그림의 부위 "${v}"는 없는 이름입니다.`); });
+      if (s.block != null && !isPart(s.block)) warnings.push(`${n}번 기전 그림의 막히는 곳 "${s.block}"는 없는 이름입니다.`);
+    }
     if (s?.type === 'point_detail' || s?.type === 'point_reveal') {
       warnings.push(`${n}번 장면 혈자리는 맥의 acupoints.json에 확인(verified)된 것만 그려집니다.`);
     }
