@@ -267,6 +267,20 @@ ${base}`,
 }));
 
 // ── 쇼츠 대본 (영상 파이프라인 v0.2 YAML) ───────────────────
+// 두 단계로 만든다: ① 감독 지시문(skills/story-director)으로 연출안 → ② 연출안대로 YAML.
+// 연출안은 YAML 맨 위에 # 주석으로 붙여 작업실에서 함께 보이고, 파이프라인은 주석을 무시한다.
+const DIRECTOR_SKILL = path.join(__dirname, '..', 'skills', 'story-director', 'SKILL.md');
+function readDirectorSkill() {
+  return stripFrontmatter(fs.readFileSync(DIRECTOR_SKILL, 'utf8'));
+}
+function planAsComments(plan) {
+  const lines = String(plan || '').replace(/\r/g, '').trim().split('\n');
+  return ['# ── 연출안 (감독 지시문으로 먼저 쓴 것, 렌더에는 쓰이지 않음) ──', ...lines.map((l) => (l ? `# ${l}` : '#')), '# ── 대본 ──'].join('\n');
+}
+function stripPlanComments(src) {
+  // 다시 만들 때 앞의 연출안 주석이 쌓이지 않게 한다
+  return String(src || '').replace(/^# ── 연출안[\s\S]*?# ── 대본 ──\n?/, '');
+}
 // 지금 렌더러(render.js)가 그릴 수 있는 장면 유형만 쓴다
 const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'endcard'];
 const FX = ['sparkle', 'warning_pulse', 'surprise', 'underline_sweep', 'point_ripple', 'label_draw'];
@@ -293,12 +307,19 @@ meta:
   compliance_note: "의료광고 점검 결과 한 줄"
 required_assets:                  # image_full 장면의 그림마다 하나. 렌더할 때 서버가 이 프롬프트로 그림을 만든다
   - file: "파일명.png"            # 영문 소문자·숫자·하이픈 + .png
-    prompt: "이미지 생성 프롬프트 (한국 웹툰풍 일러스트, 글자 없음)"
+    prompt: "영어 이미지 생성 프롬프트. 실사 사진 느낌(photorealistic photo), 글자 없음"
     # 선택 항목:
-    # transparent: true            # 오려 낸 인물·소품(투명 배경). 배경까지 있는 장면 그림이면 쓰지 않음
+    # transparent: true            # 오려 낸 인물·소품(투명 배경). 기본으로 쓴다. 배경까지 있는 분위기 장면 그림만 빼기
     # size: "1024x1536"            # 1024x1024 | 1024x1536(기본) | 1536x1024
     # ref: "앞 그림 파일명.png"     # 같은 사람·같은 옷으로 이어질 때, 처음 나온 그림을 가리킴
-    # keep: true                   # 영상마다 다시 쓰는 고정 그림(정리 파트 모델 등). 이름으로 한 번만 만든다
+    # keep: true                   # 영상마다 다시 쓰는 고정 그림. 이름으로 한 번만 만든다
+
+그림 규칙 (움직이는 프레젠테이션):
+- 그림은 실사 사진 느낌으로 만듭니다. 일러스트·웹툰·만화풍으로 쓰지 않습니다.
+- 사람·물건은 transparent: true 컷아웃으로 만들고, 프롬프트에 "full body, soft studio light, isolated subject"처럼 오려 쓰기 좋은 말을 넣습니다.
+- 사례 인물은 상황마다 다른 가상 인물입니다. 얼굴이 보여도 되지만 실존 인물·연예인과 닮게 하지 않습니다. 실제 환자, 피부 질환 실사는 쓰지 않습니다.
+- 같은 인물의 다른 자세는 ref로 첫 그림을 가리킵니다.
+- 원장이 직접 그리거나 고를 그림은 required_assets에 넣지 않습니다(넣으면 서버가 자동으로 만들어 버립니다).
 
 장면 유형 (이것만 씁니다):
 - image_full: image: "파일명.png" — 장면 그림. 파일명은 required_assets에 꼭 등록
@@ -314,6 +335,8 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
 - 한 장면 = 한 생각. 그림 장면과 글자 장면을 번갈아 리듬을 만듭니다.
 - 원고에 없는 의학적 주장·수치를 만들지 않습니다. 치료 효과를 약속하지 않고, 후기·전후 비교를 쓰지 않습니다.
 - narration 전체를 소리 내 읽으면 duration 합과 비슷해야 합니다(초당 약 4~5음절).
+- 연출안이 주어지면 그 장면 순서·내레이션·짊어질 물건·멈춤을 그대로 따릅니다. 연출안의 의도한 멈춤은 narration 없는 장면(같은 그림, 1~1.5초)으로 넣습니다.
+- meta.director에 연출안의 logline(한 문장), question(질문), form(전개), motif(짊어질 물건), cut_material(뺀 것), confirm(원장님이 확인할 것)을 짧게 옮깁니다.
 
 YAML만 \`\`\`yaml 코드 블록 하나로 출력합니다.`;
 
@@ -362,19 +385,38 @@ router.post('/:id/short', handle(async (req, res) => {
   const base = p.blog_markdown || p.draft;
   if (!(base || '').trim()) return res.status(400).json({ error: '원고나 블로그 글을 먼저 만들어 주세요.' });
 
+  const material = `제목 참고: ${p.title}${p.topic ? ` / 주제: ${p.topic}` : ''}
+
+${p.draft ? `[원고]\n${p.draft}\n\n` : ''}${p.blog_markdown ? `[블로그 글]\n${p.blog_markdown}` : ''}`;
+
+  // ① 연출안: 이야기 한 문장, 질문, 짊어질 물건, 느낌 지도, 장면, 뺀 것
+  const { text: plan } = await generateText({
+    tier: 'strong',
+    feature: 'studio_short_plan',
+    userId: req.user.id,
+    maxTokens: 8000,
+    system: readDirectorSkill(),
+    prompt: `아래 글로 쇼츠(30~55초) 연출안을 써 주세요. 연출안만 씁니다.\n${material}`,
+  });
+
+  // ② 연출안대로 YAML
   const { text } = await generateText({
     tier: 'strong',
     feature: 'studio_short',
     userId: req.user.id,
     maxTokens: 16000,
     system: SHORT_SYSTEM,
-    prompt: `아래 글로 쇼츠 대본을 써 주세요.
-제목 참고: ${p.title}${p.topic ? ` / 주제: ${p.topic}` : ''}
+    prompt: `아래 연출안을 따라 쇼츠 대본을 써 주세요.
 
-${p.draft ? `[원고]\n${p.draft}\n\n` : ''}${p.blog_markdown ? `[블로그 글]\n${p.blog_markdown}` : ''}`,
+[연출안]
+${plan.trim()}
+
+[원고 자료]
+${material}`,
   });
 
-  const src = extractYaml(text);
+  const body = stripPlanComments(extractYaml(text));
+  const src = `${planAsComments(plan)}\n${body}`;
   const { warnings } = checkShortYaml(src);
   const piece = await savePiece(req, { short_yaml: src, short_warnings: warnings, stage: advance(p.stage, 'short') });
   res.json({ piece });

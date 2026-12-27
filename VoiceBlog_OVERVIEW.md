@@ -188,6 +188,12 @@ VITE_SUPABASE_ANON_KEY=
 - 맥 쪽 작업기는 dr-balance-video의 `pipeline/tools/render-worker.js`.
 - Supabase 무료 요금제는 파일 한 개 50MB까지라, 그보다 큰 영상은 올리기에서 멈춘다.
 
+### 쇼츠 대본: 연출안 → 대본 (2026-12-27)
+
+`POST /api/pieces/:id/short`는 Claude를 두 번 부른다. ① `backend/skills/story-director/SKILL.md`(감독 지시문, dr-balance-video `pipeline/skills/story-director`를 한 번 호출용으로 줄인 것)로 연출안(한 문장, 질문, 짊어질 물건, 느낌 지도, 장면, 뺀 것, 원장님 확인할 것)을 쓰고 ② 그 연출안대로 v0.2 YAML을 쓴다. 연출안은 YAML 맨 위에 `#` 주석으로 붙어 작업실 대본 칸에서 함께 보이고, 파이프라인은 무시한다. 사용량 기록은 `studio_short_plan`, `studio_short`. 감독 스킬 원본을 고치면 이 줄인 판도 맞춰 고친다.
+
+영상 그림은 실사 사진 느낌이 기본이다. `renderAssets.finalPrompt`가 일러스트·도해를 직접 청하지 않은 프롬프트에 실사 지시문을 붙이고, 캐시 열쇠도 최종 프롬프트로 만든다(지시문이 바뀌면 새 그림). 카드뉴스(`ImageGen.jsx`의 웹툰풍 지시문, `routes/imageGen.js`의 기준 그림 첨부)는 그대로이며 영상 그림에는 쓰이지 않는다.
+
 ### 렌더용 그림 (2026-12-26)
 
 맥이 렌더 전에 대본의 `required_assets` 그림을 서버에 요청하면, 서버가 OpenAI 이미지 API로 만들어 준다. 맥에는 OpenAI 키가 없어도 된다.
