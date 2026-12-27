@@ -232,6 +232,6 @@ async function forgetAsset(userId, cacheKeyValue, depth = 0) {
 }
 
 module.exports = {
-  normalizeAssets, ensureAsset, inspectAssets, forgetAsset, signedUrl, cacheKey, finalPrompt,
+  normalizeAssets, ensureAsset, inspectAssets, forgetAsset, signedUrl, download, cacheKey, finalPrompt,
   COST_USD, MODEL,
 };
