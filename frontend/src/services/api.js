@@ -500,7 +500,11 @@ export function generatePieceBlog(id) { return piecesFetch(`/${id}/blog`, { meth
 export function generatePieceThread(id, direction) {
   return piecesFetch(`/${id}/thread`, { method: 'POST', body: JSON.stringify({ direction }) })
 }
-export function generatePieceShort(id) { return piecesFetch(`/${id}/short`, { method: 'POST' }) }
+// 쇼츠 대본은 서버가 뒤에서 만든다: 시작만 하고, 진행은 getPieceShortStatus로 묻는다
+export function generatePieceShort(id, { fresh = false } = {}) {
+  return piecesFetch(`/${id}/short`, { method: 'POST', body: JSON.stringify({ fresh }) })
+}
+export function getPieceShortStatus(id) { return piecesFetch(`/${id}/short/status`) }
 // 그림 콘티(스토리보드): 장면 순서대로 그림·말·카드. 그림은 한 장씩 만들고, 다 되면 Claude가 위치를 맞춘다
 export function getShortStoryboard(id) { return piecesFetch(`/${id}/short/storyboard`) }
 export function makeStoryboardAsset(id, file) { return piecesFetch(`/${id}/short/storyboard/asset`, { method: 'POST', body: JSON.stringify({ file }) }) }

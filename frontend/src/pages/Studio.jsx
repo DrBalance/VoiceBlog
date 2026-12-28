@@ -10,7 +10,7 @@ import AudioInput from '../components/AudioInput'
 import { StylePanel, HookPanel } from '../components/StylePanel'
 import {
   listPieces, createPiece, getPiece, updatePiece, deletePiece,
-  generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort,
+  generatePieceDraft, generatePieceBlog, generatePieceThread, generatePieceShort, getPieceShortStatus,
   listMaterials, transcribeAudio,
   listRenderJobs, sendToRender, cancelRenderJob, retryRenderJob, listRenderWorkers,
   listRenderAssets, forgetRenderAsset,
@@ -231,13 +231,42 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
     onChange(p); setMsg('스레드 샘플을 만들었습니다. 오른쪽에 원장님 말로 고쳐 쓰세요.')
   })
 
-  const makeShort = () => {
+  // 쇼츠 대본: 서버가 뒤에서 만들고, 화면은 4초마다 진행을 묻는다(오래 걸려 연결이 끊겨도 잃지 않게)
+  const [shortJob, setShortJob] = useState(null)
+  const [shortErr, setShortErr] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const shortRunning = shortJob?.state === 'running'
+  useEffect(() => {
+    // 화면을 새로 열었을 때 이미 만드는 중이거나 방금 실패했으면 이어서 보여 준다
+    let alive = true
+    getPieceShortStatus(piece.id).then(({ status }) => { if (alive && status && status.state !== 'idle' && status.state !== 'done') setShortJob(status) }).catch(() => {})
+    return () => { alive = false }
+  }, [piece.id])
+  useEffect(() => {
+    if (!shortRunning) return
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    const poll = setInterval(async () => {
+      try {
+        const { status, piece: p } = await getPieceShortStatus(piece.id)
+        setShortJob(status)
+        if (status.state === 'done' && p) {
+          adopt(p, ['short_yaml'])
+          setMsg('쇼츠 대본을 새로 만들었습니다. 맨 위 연출안·콘티를 보고, 아래 그림 콘티에서 그림을 미리 확인해 보세요.')
+        }
+        if (status.state === 'idle') { setShortJob(null); setShortErr('서버가 다시 켜져 만들던 대본이 사라졌습니다. 한 번 더 눌러 주세요.') }
+      } catch (e) { setShortErr(`진행을 묻지 못했습니다: ${e.message}`) }
+    }, 4000)
+    return () => { clearInterval(tick); clearInterval(poll) }
+  }, [shortRunning, piece.id])
+  const makeShort = async (fresh = false) => {
     if (form.short_yaml && !window.confirm('지금 대본을 지우고 연출안부터 새로 만들까요? 고친 내용은 사라집니다.')) return
-    return run('대본', async () => {
-      const { piece: p } = await generatePieceShort(piece.id)
-      adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 새로 만들었습니다. 맨 위 연출안·콘티를 보고, 아래 그림 콘티에서 그림을 미리 확인해 보세요.')
-    })
+    setShortErr(''); setMsg('')
+    try {
+      const { status } = await generatePieceShort(piece.id, { fresh })
+      setShortJob(status); setNow(Date.now())
+    } catch (e) { setShortErr(e.message) }
   }
+  const shortSecs = shortJob?.startedAt ? Math.max(0, Math.round(((shortJob.finishedAt ? Date.parse(shortJob.finishedAt) : now) - Date.parse(shortJob.startedAt)) / 1000)) : 0
 
   const copy = async (text) => {
     try { await navigator.clipboard.writeText(text); setMsg('복사했습니다.') } catch { setError('복사하지 못했습니다.') }
@@ -408,12 +437,25 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
               그림 콘티에서 그림을 미리 보고 고친 뒤 맥으로 렌더를 보내세요. 렌더가 끝나면 Claude가 화면을 점검하고, 고칠 곳이 있으면 한 번 고쳐 다시 렌더합니다.
             </div>
             <div style={s.row}>
-              <button style={s.btn(true, !!busy || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || !(form.draft || form.blog_markdown).trim()} onClick={makeShort}>
-                {busy === '대본' ? '연출안·콘티·대본 쓰는 중… (3~4분)' : form.short_yaml ? '쇼츠 대본 다시 만들기' : '쇼츠 대본 만들기'}
+              <button style={s.btn(true, !!busy || shortRunning || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || shortRunning || !(form.draft || form.blog_markdown).trim()} onClick={() => makeShort(false)}>
+                {shortRunning ? `${shortJob.stepLabel} 쓰는 중 (${shortJob.step}/${shortJob.steps})` : form.short_yaml ? '쇼츠 대본 다시 만들기' : '쇼츠 대본 만들기'}
               </button>
               {form.short_yaml && <button style={s.small} onClick={downloadYaml}>YAML 내려받기</button>}
               {form.short_yaml && <button style={s.small} onClick={() => copy(form.short_yaml)}>복사</button>}
             </div>
+            {shortRunning && (
+              <div style={s.hint}>
+                {shortJob.stepLabel} 쓰는 중 ({shortJob.step}/{shortJob.steps}) · {Math.floor(shortSecs / 60)}분 {shortSecs % 60}초 지남. 보통 3~5분 걸립니다. 이 화면을 닫아도 서버에서 계속 만듭니다.
+              </div>
+            )}
+            {shortJob?.state === 'error' && (
+              <div style={s.err}>
+                ⚠ {shortJob.failedStep}/{shortJob.steps} 단계({['연출안', '콘티', '대본'][shortJob.failedStep - 1]})에서 멈췄습니다: {shortJob.error}
+                {shortJob.kept?.length > 0 && <> 앞에서 쓴 {shortJob.kept.join('·')}은 남겨 두어서, 다시 누르면 거기서부터 이어 씁니다.</>}
+                {shortJob.kept?.length > 0 && <> <button style={s.small} onClick={() => makeShort(true)}>처음부터 다시</button></>}
+              </div>
+            )}
+            {shortErr && <div style={s.err}>⚠ {shortErr}</div>}
             {warnings.length > 0 && (
               <div>
                 <div style={s.label}>확인할 것 {warnings.length}개</div>

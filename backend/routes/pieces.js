@@ -517,65 +517,141 @@ function checkShortYaml(src) {
   return { doc, warnings };
 }
 
+// 대본 만들기는 Claude를 세 번 부르느라 몇 분 걸린다. 한 요청으로 기다리면 중간에 연결이 끊겨도
+// 화면에 아무 표시가 없어서, 서버가 뒤에서 만들고 화면은 GET .../short/status로 진행을 묻는다.
+// 상태는 이 서버 메모리에만 둔다(서버가 다시 켜지면 사라짐). 완성본은 늘 pieces.short_yaml에 저장된다.
+const SHORT_STEPS = ['연출안', '콘티', '대본'];
+const shortJobs = new Map(); // pieceId → { state, step, startedAt, finishedAt, error, failedStep, plan, conti, userId }
+const PARTIAL_KEEP_MS = 3 * 60 * 60 * 1000;
+function shortStatus(job) {
+  if (!job) return { state: 'idle' };
+  return {
+    state: job.state,
+    step: job.step,
+    stepLabel: SHORT_STEPS[job.step - 1] || '',
+    steps: SHORT_STEPS.length,
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt || null,
+    error: job.error || null,
+    failedStep: job.failedStep || null,
+    // 실패했어도 앞 단계 결과는 남겨 두고, 다시 누르면 거기서부터 잇는다
+    kept: job.state === 'error' ? [job.plan ? '연출안' : null, job.conti ? '콘티' : null].filter(Boolean) : [],
+  };
+}
+async function runShortJob(job, ctx, material) {
+  const tag = `[short] piece=${ctx.params.id}`;
+  const t0 = Date.now();
+  const step = async (n, fn) => {
+    job.step = n;
+    const s0 = Date.now();
+    console.log(`${tag} ${n}/3 ${SHORT_STEPS[n - 1]} 시작`);
+    try {
+      const out = await fn();
+      console.log(`${tag} ${n}/3 ${SHORT_STEPS[n - 1]} 끝 ${((Date.now() - s0) / 1000).toFixed(0)}초`);
+      return out;
+    } catch (err) {
+      err.failedStep = n;
+      throw err;
+    }
+  };
+  try {
+    // ① 연출안: 이야기 한 문장, 질문, 짊어질 물건, 느낌 지도, 장면, 뺀 것
+    if (!job.plan) {
+      job.plan = await step(1, async () => (await generateText({
+        tier: 'strong',
+        feature: 'studio_short_plan',
+        userId: ctx.user.id,
+        maxTokens: 8000,
+        system: readDirectorSkill(),
+        prompt: `아래 글로 쇼츠(30~55초) 연출안을 써 주세요. 연출안만 씁니다.\n${material}`,
+      })).text.trim());
+    } else console.log(`${tag} 1/3 연출안: 앞에서 쓴 것을 이어 씀`);
+
+    // ② 콘티: 1.5~3초 숏 표 (화면·크기·카메라·강조·소리·말·느낌)
+    if (!job.conti) {
+      job.conti = await step(2, async () => (await generateText({
+        tier: 'strong',
+        feature: 'studio_short_conti',
+        userId: ctx.user.id,
+        maxTokens: 8000,
+        system: readDirectorSkill() + CONTI_RULES,
+        prompt: `아래 연출안을 숏 표(콘티)로 바꿔 주세요. 표와 그림 목록만 씁니다.
+
+[연출안]
+${job.plan}
+
+[원고 자료]
+${material}`,
+      })).text.trim());
+    } else console.log(`${tag} 2/3 콘티: 앞에서 쓴 것을 이어 씀`);
+
+    // ③ 콘티대로 YAML (숏 하나 = 장면 하나)
+    const text = await step(3, async () => (await generateText({
+      tier: 'strong',
+      feature: 'studio_short',
+      userId: ctx.user.id,
+      maxTokens: 16000,
+      system: SHORT_SYSTEM,
+      prompt: `아래 연출안과 콘티를 따라 쇼츠 대본을 써 주세요. 콘티의 숏 하나를 장면 하나로 옮깁니다.
+
+[연출안]
+${job.plan}
+
+[콘티]
+${job.conti}
+
+[원고 자료]
+${material}`,
+    })).text);
+
+    const body = stripPlanComments(extractYaml(text));
+    if (!body.trim()) { const e = new Error('대본(YAML)이 비어 있습니다.'); e.failedStep = 3; throw e; }
+    const src = `${planAsComments(job.plan, job.conti)}\n${body}`;
+    const { warnings } = checkShortYaml(src);
+    const p = await loadPiece(ctx);
+    await savePiece(ctx, { short_yaml: src, short_warnings: warnings, stage: advance(p.stage, 'short') });
+    job.state = 'done';
+    job.plan = null; job.conti = null;
+    job.finishedAt = new Date().toISOString();
+    console.log(`${tag} 완성 ${((Date.now() - t0) / 1000).toFixed(0)}초, 확인할 것 ${warnings.length}개`);
+  } catch (err) {
+    job.state = 'error';
+    job.failedStep = err.failedStep || job.step;
+    job.error = String(err.message || err).slice(0, 400);
+    job.finishedAt = new Date().toISOString();
+    console.error(`${tag} ${job.failedStep}/3 ${SHORT_STEPS[job.failedStep - 1] || ''} 실패: ${job.error}`);
+    if (err.stack) console.error(err.stack);
+  }
+}
 router.post('/:id/short', handle(async (req, res) => {
   const p = await loadPiece(req);
   const base = p.blog_markdown || p.draft;
   if (!(base || '').trim()) return res.status(400).json({ error: '원고나 블로그 글을 먼저 만들어 주세요.' });
+  const prev = shortJobs.get(p.id);
+  if (prev && prev.state === 'running') return res.status(202).json({ status: shortStatus(prev) });
 
   const material = `제목 참고: ${p.title}${p.topic ? ` / 주제: ${p.topic}` : ''}
 
 ${p.draft ? `[원고]\n${p.draft}\n\n` : ''}${p.blog_markdown ? `[블로그 글]\n${p.blog_markdown}` : ''}`;
 
-  // ① 연출안: 이야기 한 문장, 질문, 짊어질 물건, 느낌 지도, 장면, 뺀 것
-  const { text: plan } = await generateText({
-    tier: 'strong',
-    feature: 'studio_short_plan',
-    userId: req.user.id,
-    maxTokens: 8000,
-    system: readDirectorSkill(),
-    prompt: `아래 글로 쇼츠(30~55초) 연출안을 써 주세요. 연출안만 씁니다.\n${material}`,
-  });
-
-  // ② 콘티: 1.5~3초 숏 표 (화면·크기·카메라·강조·소리·말·느낌)
-  const { text: conti } = await generateText({
-    tier: 'strong',
-    feature: 'studio_short_conti',
-    userId: req.user.id,
-    maxTokens: 8000,
-    system: readDirectorSkill() + CONTI_RULES,
-    prompt: `아래 연출안을 숏 표(콘티)로 바꿔 주세요. 표와 그림 목록만 씁니다.
-
-[연출안]
-${plan.trim()}
-
-[원고 자료]
-${material}`,
-  });
-
-  // ③ 콘티대로 YAML (숏 하나 = 장면 하나)
-  const { text } = await generateText({
-    tier: 'strong',
-    feature: 'studio_short',
-    userId: req.user.id,
-    maxTokens: 16000,
-    system: SHORT_SYSTEM,
-    prompt: `아래 연출안과 콘티를 따라 쇼츠 대본을 써 주세요. 콘티의 숏 하나를 장면 하나로 옮깁니다.
-
-[연출안]
-${plan.trim()}
-
-[콘티]
-${conti.trim()}
-
-[원고 자료]
-${material}`,
-  });
-
-  const body = stripPlanComments(extractYaml(text));
-  const src = `${planAsComments(plan, conti)}\n${body}`;
-  const { warnings } = checkShortYaml(src);
-  const piece = await savePiece(req, { short_yaml: src, short_warnings: warnings, stage: advance(p.stage, 'short') });
-  res.json({ piece });
+  // 바로 앞에서 실패했고, 원장님이 처음부터 다시를 고르지 않았으면 남은 연출안·콘티부터 잇는다
+  const fresh = !!(req.body && req.body.fresh);
+  const keep = !fresh && prev && prev.state === 'error' && Date.now() - Date.parse(prev.finishedAt || 0) < PARTIAL_KEEP_MS;
+  const job = {
+    state: 'running', step: 1, startedAt: new Date().toISOString(), finishedAt: null, error: null, failedStep: null,
+    plan: keep ? prev.plan : null, conti: keep ? prev.conti : null, userId: req.user.id,
+  };
+  shortJobs.set(p.id, job);
+  const ctx = { params: { id: req.params.id }, user: { id: req.user.id, email: req.user.email } };
+  runShortJob(job, ctx, material); // 기다리지 않는다
+  res.status(202).json({ status: shortStatus(job) });
+}));
+router.get('/:id/short/status', handle(async (req, res) => {
+  const p = await loadPiece(req);
+  const job = shortJobs.get(p.id);
+  const status = shortStatus(job);
+  // 다 됐으면 새 대본을 함께 돌려준다
+  res.json(job && job.state === 'done' ? { status, piece: p } : { status });
 }));
 
 // ─────────────────────────────────────────────────────────────
