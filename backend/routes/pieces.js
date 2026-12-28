@@ -19,6 +19,7 @@ const { authMiddleware, supabase } = require('../middleware/auth');
 const { generateText } = require('../services/claudeText');
 const { humanize } = require('../services/koreanStyle');
 const renderAssets = require('../services/renderAssets');
+const placeMarks = require('../services/placeMarks');
 
 const router = express.Router();
 const OWNER_EMAIL = 'drbalance@naver.com';
@@ -273,9 +274,13 @@ const DIRECTOR_SKILL = path.join(__dirname, '..', 'skills', 'story-director', 'S
 function readDirectorSkill() {
   return stripFrontmatter(fs.readFileSync(DIRECTOR_SKILL, 'utf8'));
 }
-function planAsComments(plan) {
-  const lines = String(plan || '').replace(/\r/g, '').trim().split('\n');
-  return ['# ── 연출안 (감독 지시문으로 먼저 쓴 것, 렌더에는 쓰이지 않음) ──', ...lines.map((l) => (l ? `# ${l}` : '#')), '# ── 대본 ──'].join('\n');
+function planAsComments(plan, conti) {
+  const asComment = (t) => String(t || '').replace(/\r/g, '').trim().split('\n').map((l) => (l ? `# ${l}` : '#'));
+  return [
+    '# ── 연출안 (감독 지시문으로 먼저 쓴 것, 렌더에는 쓰이지 않음) ──', ...asComment(plan),
+    ...(conti ? ['# ── 콘티 (숏 표, 렌더에는 쓰이지 않음) ──', ...asComment(conti)] : []),
+    '# ── 대본 ──',
+  ].join('\n');
 }
 function stripPlanComments(src) {
   // 다시 만들 때 앞의 연출안 주석이 쌓이지 않게 한다
@@ -285,6 +290,44 @@ function stripPlanComments(src) {
 const RENDERABLE = ['image_full', 'text_punch', 'point_reveal', 'point_detail', 'vector_anim', 'diagram', 'collage', 'endcard'];
 // diagram 장면의 몸 그림 부위 이름 (dr-balance-video pipeline/templates/scenes/diagram.js BODY와 같은 이름)
 const BODY_PARTS = ['머리', '얼굴', '목', '어깨', '가슴', '명치', '위', '옆구리', '배꼽', '배', '아랫배', '허리', '골반', '손목', '손', '팔꿈치', '허벅지', '무릎', '종아리', '발목', '발'];
+// 프레지 판 카드 아이콘 (dr-balance-video templates/scenes/collage.js ICONS와 같은 이름)
+const ICONS = ['drop', 'thought', 'pill', 'x', 'check', 'hand', 'question', 'scale', 'body', 'stomach', 'arrow', 'flow', 'block'];
+
+// 콘티(스토리보드) 단계: 연출안 → 1.5~3초 숏 표. 2026-12-28 원장님 결정
+//   화면 전환은 프레지 판(카메라가 판 위를 날아다님), 화면 구성은 종이 콜라주(카드·오려 낸 그림·쪽지·펜)
+const CONTI_RULES = `
+
+---
+
+# 콘티 단계 (이번에 할 일)
+
+연출안은 이미 정했습니다. 이번에는 그 연출안을 **숏 표(글 콘티)**로 바꿉니다. 렌더러는 이 표대로만 움직이므로, 화면에서 무엇이 언제 보일지 여기서 모두 정합니다.
+
+## 룩은 하나로 고정
+- 영상 전체가 **크림색 큰 판 하나**(프레지 판) 위에서 벌어집니다. 화면이 바뀌는 방법은 카메라가 판 위를 날아가는 것, 화면을 채우는 방법은 종이 콜라주(카드, 오려 낸 실사 그림, 종이 쪽지, 펜 화살표·동그라미)입니다.
+- 카드 = 아이콘 하나 + 세리프 제목(8자 안팎) + 산세리프 한 줄(12자 안팎). 아이콘: ${ICONS.join(', ')}.
+- 실사 그림(투명 배경 컷아웃)은 영상 전체에서 1~3장. 그림 한 장이 화면을 꽉 채우는 생활 장면은 첫 숏 훅에만 쓸 수 있습니다(선택).
+- "왜 그런지"는 기전 그림 숏 하나(사람 실루엣 위로 흐름이 흐르다 막히는 그림)로 보여 줄 수 있습니다.
+- 어두운 글자 카드, 장면마다 다른 바탕은 쓰지 않습니다.
+
+## 숏 규칙 (팀 루니아)
+- 숏 하나 = 말 한 덩어리 = 1.5~3초(8~14음절). 한 숏에 생각 하나.
+- 숏마다 **느낌 한 단어**와 **크기 하나**: 전체(지금 이야기가 어디쯤인지, 정리), 넓게(상황·관계), 가깝게(감정·핵심 한 단어). 크기는 느낌으로 고르고, 같은 크기를 세 숏 넘게 잇지 않습니다.
+- 원고 논리를 **덩어리 3~5개**로 나눕니다(예: 증상 → 오해 → 진짜 원인 → 해볼 것). 덩어리마다 판 위 자리를 줍니다(위 줄 왼쪽→오른쪽, 다음 줄 오른쪽→왼쪽처럼 지그재그). 덩어리가 끝나면 **전체 보기 숏**(말 없이 2초, 또는 다음 말 첫머리)으로 지금까지의 지도를 보여 줍니다.
+- 원인과 증상은 펜 화살표로 이어, 전체 보기에서 관계가 보이게 합니다.
+- 카메라는 숏마다 하나: 날아감(다음 카드로), 다가감, 물러남(전체 보기), 머묾.
+- 강조는 숏마다 하나 이하: 펜 화살표, 펜 동그라미, 쪽지, 자막의 노란 핵심 단어.
+- 소리는 숏마다 하나 이하(종이·테이프·펜·톡·휙은 렌더러가 자동으로 넣음). 가장 센 순간 바로 앞에서 음악을 한 번 끕니다.
+- 연출안의 짊어질 물건·의도한 멈춤·처음과 끝이 맞물리는 구도를 숏으로 옮깁니다.
+
+## 출력 (마크다운만)
+| 숏 | 초 | 덩어리 | 크기 | 화면 | 카메라 | 강조 | 소리 | 말 | 느낌 |
+
+그 아래:
+## 그림
+- 파일명.png: 무엇(실사 컷아웃, 투명 배경)
+`;
+
 const FX = ['sparkle', 'warning_pulse', 'surprise', 'underline_sweep', 'point_ripple', 'label_draw'];
 // 렌더러가 재생하는 움직임·소리 메뉴 (dr-balance-video pipeline/templates/common/motion.js와 같은 이름)
 const MOTION = {
@@ -301,10 +344,11 @@ YAML 형식:
 type: acupoint 또는 lowcarb      # 당질제한·식사 주제는 lowcarb, 그 밖은 acupoint
 title: "영상 제목"
 music: auto                       # 항상 이 값. 잔잔한 배경 음악이 깔린다
+look: map                         # 항상 이 값. 영상 전체를 크림색 판 하나(프레지 판 + 종이 콜라주)로 고정
 grok_clip: "TODO — 그록 클립 파일명 지정 필요"   # 항상 이 값
-scenes:                           # 8~12개
+scenes:                           # 12~20개 (콘티의 숏 하나 = 장면 하나)
   - type: 장면 유형
-    duration: 초 (2~5)            # 원장 확정 전 초안값
+    duration: 초 (1.5~3, 전체 보기는 2)            # 원장 확정 전 초안값
     narration: "진료실에서 말하듯 한 문장"
     key: "막힌"                   # 선택. 자막에서 색으로 띄울 핵심 단어(내레이션에 그대로 있는 말, 장면당 하나)
     transition: fade              # 선택. 이 장면으로 들어오는 전환
@@ -353,14 +397,17 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
     labels: [{ at: 명치, text: "소화는 잘 됨" }]   # 선택. 0~3개, 12자 이내
     flow_color: water                       # 선택. 물·붓기는 water(파랑), 기운·혈은 생략(주황)
     부위 이름: ${BODY_PARTS.join(', ')}
-- collage: Vox식 종이 콜라주. 종이 질감의 큰 판(화면 가로 3장 × 세로 2장) 위에 오려 낸 그림과 쪽지를 붙이고, 같은 board의 다음 장면에서는 카메라가 판 위를 옮겨 간다. 앞 장면에 붙인 것은 그대로 남는다
-    board: body                             # 판 이름. 같은 이름 장면이 한 판을 쓴다
+- collage: 판 장면(기본 장면). 큰 판(화면 가로 3장 × 세로 2장) 위에 카드·오려 낸 그림·쪽지·펜 화살표를 붙이고, 같은 board의 다음 장면에서는 카메라가 판 위를 날아 옮겨 간다(멀면 잠깐 물러났다 다가감, 카드 기울기만큼 화면이 돌아 카드가 바로 섬). 앞 장면에 붙인 것은 그대로 남는다
+    board: map                              # 판 이름. 영상 전체가 한 판(map)을 쓴다
+    style: plain                            # 판의 첫 장면에만. plain = 크림색 판(프레지). paper = 진한 종이 질감
+    frames: [{ at: [x, y], w: 0.2, rot: -6, icon: drop, title: "자주 붓는 사람", body: "아침엔 반지, 저녁엔 다리", tone: warn }]   # 덩어리 카드 0~1개. icon: ${ICONS.join(' | ')}. title 8자 안팎, body 12자 안팎. tone: warn = 붉은 강조(막힘·오해)
+    overview: true                          # 전체 보기: 지금까지 판에 붙인 것이 다 보이게 물러남(말 없이 2초). 덩어리가 끝날 때마다
     items: [{ image: "파일명.png", at: [x, y], w: 0.15, rot: -4, enter: drop }]   # 0~3개. at = 판 비율, w = 판 가로 비율(0.1~0.25), enter: drop | slide | pop
     notes: [{ text: "반지가 꽉", at: [x, y], rot: 3, circle: true }]            # 종이 쪽지 0~2개, 10자 이내. circle: 펜 동그라미
-    lines: [{ from: [x, y], to: [x, y] }]   # 펜 화살표 0~2개. 앞 장면 그림 → 이번 그림을 잇는 데 쓴다
+    lines: [{ from: [x, y], to: [x, y], color: accent, t: 1.5 }]   # 펜 화살표 0~2개. 앞 카드 → 이번 카드, 원인 → 증상을 잇는다
     look: [x, y]                            # 선택. 카메라가 볼 자리. 없으면 이번에 붙인 것들의 가운데
     zoom: 0.55                              # 선택. 판을 넓게 보여 줄 때(모아 놓은 것을 한눈에). 기본 1
-    판 배치: 한 장면 것은 가로 0.3 안에 모으고, 다음 장면 것은 옆(가로 +0.25~0.35)에 둔다. 쪽지는 그림 위쪽에 둔다(아래쪽은 자막 자리)
+    판 배치: 카드는 서로 가로 0.3쯤 떨어뜨린다. 덩어리마다 한 줄(세로 0.13 / 0.45 / 0.75 근처), 줄마다 방향을 바꿔 지그재그로 놓는다. rot은 -8~8에서 카드마다 다르게. 카드 옆 그림은 카드에서 가로 0.15 안. 쪽지는 카드 위쪽(아래쪽은 자막 자리)
     items의 그림은 required_assets에 transparent: true 컷아웃으로 등록. 효과음(종이·테이프·펜)은 자동으로 붙는다
 - endcard: 마지막 장면 하나, narration은 다음 영상을 기대하게 하는 한 문장
 
@@ -374,13 +421,15 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
 
 원칙:
 - 첫 장면은 독자가 겪는 장면이나 질문으로 3초 안에 멈추게 합니다. 인사·병원 이름으로 시작하지 않습니다.
-- 한 장면 = 한 생각. 그림 장면과 글자 장면을 번갈아 리듬을 만듭니다. 한 장면은 한 문장, 2~5초.
-- 원리를 말하는 대목("왜 그런지")은 글자 카드 대신 diagram 장면 하나로 보여 줍니다. 영상마다 한 번.
-- 증상·단서를 모으는 대목은 collage 장면 2~4개를 한 판에 이어 씁니다. 증상이 하나씩 판에 붙고 펜 화살표로 이어지다, 마지막 장면에서 zoom: 0.55로 넓게 보여 준 뒤, 다음 diagram 장면을 transition: zoom으로 넣어 판 속으로 뚫고 들어갑니다(앞 장면이 마지막에 붙인 그림으로 들어감).
-- 생활 장면은 image_full 컷으로, 몸속·원리는 collage 판과 diagram 이동으로 나눕니다.
+- 룩은 하나로 고정합니다(look: map). 장면은 거의 모두 board: map 한 판의 collage 장면이고, 화면 전환은 판 위 카메라 이동, 화면 구성은 카드·오려 낸 그림·쪽지·펜 화살표입니다. text_punch(어두운 글자 카드)는 쓰지 않습니다. 글자로 꽂을 말은 tone: warn 카드로 씁니다.
+- image_full(그림 한 장 꽉 찬 화면)은 첫 장면 훅에만 쓸 수 있습니다(선택). 실사 그림은 영상 전체 1~3장.
+- 원리를 말하는 대목("왜 그런지")은 diagram 장면 하나로 보여 줄 수 있습니다. 판에서 들어갈 때는 transition: zoom(앞 장면이 마지막에 붙인 카드 속으로 뚫고 들어감).
+- 효과는 줄입니다. 효과음은 판 장면이 자동으로 넣으니 sfx는 거의 쓰지 않고, 가장 센 순간 바로 앞에 music: off 한 번.
+- 한 장면 = 숏 하나 = 한 생각. 1.5~3초.
 - 원고에 없는 의학적 주장·수치를 만들지 않습니다. 치료 효과를 약속하지 않고, 후기·전후 비교를 쓰지 않습니다.
 - narration 전체를 소리 내 읽으면 duration 합과 비슷해야 합니다(초당 약 4~5음절).
 - 연출안이 주어지면 그 장면 순서·내레이션·짊어질 물건·멈춤을 그대로 따릅니다. 연출안의 의도한 멈춤은 narration 없는 장면(같은 그림, 1~1.5초)으로 넣습니다.
+- 콘티가 주어지면 숏 하나를 장면 하나로 그대로 옮깁니다. 숏의 화면 → frames·items·notes, 크기 → 가깝게는 카드 하나, 넓게는 카드와 그림, 전체는 overview: true, 강조 → lines·notes circle·key, 말 → narration.
 - meta.director에 연출안의 logline(한 문장), question(질문), form(전개), motif(짊어질 물건), cut_material(뺀 것), confirm(원장님이 확인할 것)을 짧게 옮깁니다.
 
 YAML만 \`\`\`yaml 코드 블록 하나로 출력합니다.`;
@@ -429,9 +478,13 @@ function checkShortYaml(src) {
       if (!MOTION.sfx.includes(name)) warnings.push(`${n}번 장면 효과음 "${name}"는 없는 이름입니다.`);
     });
     if (s?.type === 'collage') {
+      (Array.isArray(s.frames) ? s.frames : []).forEach((f) => {
+        if (f?.icon && !ICONS.includes(f.icon)) warnings.push(`${n}번 판 카드 아이콘 "${f.icon}"는 없는 이름입니다.`);
+        if (String(f?.title || '').length > 16) warnings.push(`${n}번 판 카드 제목이 16자를 넘습니다.`);
+      });
       const items = Array.isArray(s.items) ? s.items : [];
       const notes = Array.isArray(s.notes) ? s.notes : [];
-      if (!items.length && !notes.length) warnings.push(`${n}번 콜라주 장면에 붙일 그림(items)이나 쪽지(notes)가 없습니다.`);
+      if (!items.length && !notes.length && !(Array.isArray(s.frames) && s.frames.length) && !s.overview) warnings.push(`${n}번 판 장면에 붙일 카드(frames)·그림(items)·쪽지(notes)가 없습니다.`);
       items.forEach((it, k) => {
         if (!it?.image) warnings.push(`${n}번 콜라주 그림 ${k + 1}번에 image가 없습니다.`);
         else if (!assets.has(stem(it.image))) warnings.push(`${n}번 콜라주 그림 "${it.image}"가 required_assets에 없습니다.`);
@@ -453,6 +506,13 @@ function checkShortYaml(src) {
     }
   });
   if (scenes.length && scenes[scenes.length - 1]?.type !== 'endcard') warnings.push('마지막 장면이 endcard가 아닙니다.');
+  // 룩 고정: look: map이면 판 장면 중심, 어두운 글자 카드와 꽉 찬 그림 장면을 줄인다
+  if (doc.look === 'map') {
+    const punch = scenes.filter((x) => x?.type === 'text_punch').length;
+    if (punch) warnings.push(`룩 고정(look: map)인데 어두운 글자 카드(text_punch)가 ${punch}개 있습니다. 판 위 카드(tone: warn)로 바꾸는 게 좋습니다.`);
+    const full = scenes.filter((x, i) => x?.type === 'image_full' && i > 0).length;
+    if (full) warnings.push(`룩 고정(look: map)인데 첫 장면 말고도 꽉 찬 그림 장면(image_full)이 ${full}개 있습니다.`);
+  }
   if (total && (total < 30 || total > 60)) warnings.push(`장면 길이 합이 ${total}초입니다 (권장 35~55초).`);
   return { doc, warnings };
 }
@@ -476,14 +536,14 @@ ${p.draft ? `[원고]\n${p.draft}\n\n` : ''}${p.blog_markdown ? `[블로그 글]
     prompt: `아래 글로 쇼츠(30~55초) 연출안을 써 주세요. 연출안만 씁니다.\n${material}`,
   });
 
-  // ② 연출안대로 YAML
-  const { text } = await generateText({
+  // ② 콘티: 1.5~3초 숏 표 (화면·크기·카메라·강조·소리·말·느낌)
+  const { text: conti } = await generateText({
     tier: 'strong',
-    feature: 'studio_short',
+    feature: 'studio_short_conti',
     userId: req.user.id,
-    maxTokens: 16000,
-    system: SHORT_SYSTEM,
-    prompt: `아래 연출안을 따라 쇼츠 대본을 써 주세요.
+    maxTokens: 8000,
+    system: readDirectorSkill() + CONTI_RULES,
+    prompt: `아래 연출안을 숏 표(콘티)로 바꿔 주세요. 표와 그림 목록만 씁니다.
 
 [연출안]
 ${plan.trim()}
@@ -492,11 +552,111 @@ ${plan.trim()}
 ${material}`,
   });
 
+  // ③ 콘티대로 YAML (숏 하나 = 장면 하나)
+  const { text } = await generateText({
+    tier: 'strong',
+    feature: 'studio_short',
+    userId: req.user.id,
+    maxTokens: 16000,
+    system: SHORT_SYSTEM,
+    prompt: `아래 연출안과 콘티를 따라 쇼츠 대본을 써 주세요. 콘티의 숏 하나를 장면 하나로 옮깁니다.
+
+[연출안]
+${plan.trim()}
+
+[콘티]
+${conti.trim()}
+
+[원고 자료]
+${material}`,
+  });
+
   const body = stripPlanComments(extractYaml(text));
-  const src = `${planAsComments(plan)}\n${body}`;
+  const src = `${planAsComments(plan, conti)}\n${body}`;
   const { warnings } = checkShortYaml(src);
   const piece = await savePiece(req, { short_yaml: src, short_warnings: warnings, stage: advance(p.stage, 'short') });
   res.json({ piece });
+}));
+
+// ─────────────────────────────────────────────────────────────
+// 그림 콘티(스토리보드): 렌더 전에 대본의 그림을 미리 만들어 장면 순서대로 보여 준다.
+// 같은 그림 열쇠(renderAssets.cacheKey)라 렌더 때는 새로 만들지 않고 그대로 쓴다. 그림 검수도 여기서 한다.
+// ─────────────────────────────────────────────────────────────
+function shortDoc(p) {
+  let doc;
+  try { doc = yaml.load(p.short_yaml || ''); } catch (e) {
+    const err = new Error(`대본 YAML을 읽지 못했습니다: ${e.message.split('\n')[0]}`); err.status = 400; throw err;
+  }
+  if (!doc || !Array.isArray(doc.scenes)) { const err = new Error('쇼츠 대본을 먼저 만들어 주세요.'); err.status = 400; throw err; }
+  return doc;
+}
+
+// 장면마다 콘티 한 칸: 그림, 말, 화면에 붙는 것
+function boardOf(doc, urls) {
+  const stem = (f) => String(f || '').toLowerCase().replace(/\.png$/, '');
+  const imgOf = (f) => (f ? urls.get(stem(f)) || null : null);
+  let t = 0;
+  return doc.scenes.map((sc, i) => {
+    const start = t;
+    t += Number(sc?.duration) || 0;
+    const frames = Array.isArray(sc?.frames) ? sc.frames : [];
+    const items = Array.isArray(sc?.items) ? sc.items : [];
+    const notes = Array.isArray(sc?.notes) ? sc.notes : [];
+    const image = sc?.image || items[0]?.image || null;
+    return {
+      n: i + 1,
+      type: sc?.type,
+      start: +start.toFixed(1),
+      duration: Number(sc?.duration) || 0,
+      narration: sc?.narration || '',
+      key: sc?.key || '',
+      image,
+      imageUrl: imgOf(image),
+      cards: frames.map((f) => ({ icon: f?.icon || '', title: f?.title || '', body: f?.body || '', warn: f?.tone === 'warn' })),
+      notes: notes.map((x) => x?.text).filter(Boolean),
+      overview: !!sc?.overview,
+      title: sc?.title || sc?.text || '',
+    };
+  });
+}
+
+router.get('/:id/short/storyboard', handle(async (req, res) => {
+  const p = await loadPiece(req);
+  const doc = shortDoc(p);
+  const { assets, problems } = renderAssets.normalizeAssets(doc);
+  const list = await renderAssets.inspectAssets(req.user.id, assets);
+  const urls = new Map();
+  const withUrls = await Promise.all(list.map(async (a) => {
+    const url = a.storagePath ? await renderAssets.signedUrl(a.storagePath, 3600) : null;
+    if (url) urls.set(a.file.toLowerCase().replace(/\.png$/, ''), url);
+    return { ...a, url };
+  }));
+  res.json({
+    shots: boardOf(doc, urls),
+    assets: withUrls,
+    problems,
+    costPerImageUsd: renderAssets.COST_USD,
+    placed: String(p.short_yaml || '').includes(placeMarks.MARKER),
+  });
+}));
+
+// 그림 한 장 만들기(있으면 그대로). 작업실이 한 장씩 불러 진행 상황을 보여 준다.
+router.post('/:id/short/storyboard/asset', handle(async (req, res) => {
+  const p = await loadPiece(req);
+  const doc = shortDoc(p);
+  const { assets } = renderAssets.normalizeAssets(doc);
+  const out = await renderAssets.ensureAsset({ userId: req.user.id, assets, file: String(req.body?.file || '') });
+  res.json({ file: out.file, cached: out.cached, cacheKey: out.cacheKey, url: await renderAssets.signedUrl(out.storagePath, 3600) });
+}));
+
+// 그림이 다 있으면 Claude가 그림을 보고 확대할 곳·강조 위치를 맞춰 대본에 저장한다.
+router.post('/:id/short/storyboard/place', handle(async (req, res) => {
+  const p = await loadPiece(req);
+  const out = await placeMarks.placeScript({ userId: req.user.id, yamlText: p.short_yaml || '' });
+  if (!out.yaml) return res.json({ piece: p, changed: 0, notes: out.notes, skipped: out.skipped });
+  const { warnings } = checkShortYaml(out.yaml);
+  const piece = await savePiece(req, { short_yaml: out.yaml, short_warnings: warnings });
+  res.json({ piece, changed: out.changed, notes: out.notes });
 }));
 
 module.exports = router;

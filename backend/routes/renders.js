@@ -14,6 +14,7 @@ const yaml = require('js-yaml');
 const { authMiddleware, supabase } = require('../middleware/auth');
 const renderAssets = require('../services/renderAssets');
 const placeMarks = require('../services/placeMarks');
+const frameReview = require('../services/frameReview');
 
 const OWNER_EMAIL = 'drbalance@naver.com';
 const BUCKET = 'renders';
@@ -328,6 +329,36 @@ workerRouter.post('/jobs/:id/place', handle(async (req, res) => {
       .eq('id', job.id).eq('status', 'rendering');
   }
   res.json(out);
+}));
+
+// 렌더 후 점검: 맥이 화면표(JPEG base64)·숫자 점검·장면 시각·렌더한 대본을 보낸다.
+// Claude가 점검표로 보고, 고칠 곳이 있으면 배치·카메라 칸만 고친 대본을 돌려준다(1회차만).
+// 실패해도 맥은 그대로 올린다. 점검 결과는 맥 기록에 남는다.
+workerRouter.post('/jobs/:id/review', handle(async (req, res) => {
+  const job = await loadWorkerJob(req);
+  if (job.status !== 'rendering') throw httpError(409, '진행 중인 작업이 아닙니다.');
+  const sheet = String(req.body?.sheet || '');
+  if (!sheet || sheet.length > 5 * 1024 * 1024 || !/^[A-Za-z0-9+/=]+$/.test(sheet.slice(0, 200))) throw httpError(400, '화면표 그림이 없거나 너무 큽니다.');
+  await supabase.from('render_jobs').update({
+    step: '화면 점검', heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).eq('id', job.id).eq('status', 'rendering');
+  try {
+    const out = await frameReview.reviewFrames({
+      userId: job.user_id,
+      sheetB64: sheet,
+      numbers: req.body?.numbers || {},
+      timeline: req.body?.timeline || null,
+      script: String(req.body?.script || ''),
+      round: Number(req.body?.round) || 1,
+    });
+    if (out.yaml) {
+      await supabase.from('render_jobs').update({ yaml: out.yaml, updated_at: new Date().toISOString() })
+        .eq('id', job.id).eq('status', 'rendering');
+    }
+    res.json(out);
+  } catch (err) {
+    res.json({ verdict: 'pass', issues: [], yaml: null, error: String(err.message || err).slice(0, 300) });
+  }
 }));
 
 workerRouter.post('/jobs/:id/complete', handle(async (req, res) => {
