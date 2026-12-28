@@ -501,6 +501,10 @@ export function generatePieceThread(id, direction) {
   return piecesFetch(`/${id}/thread`, { method: 'POST', body: JSON.stringify({ direction }) })
 }
 export function generatePieceShort(id) { return piecesFetch(`/${id}/short`, { method: 'POST' }) }
+// 그림 콘티(스토리보드): 장면 순서대로 그림·말·카드. 그림은 한 장씩 만들고, 다 되면 Claude가 위치를 맞춘다
+export function getShortStoryboard(id) { return piecesFetch(`/${id}/short/storyboard`) }
+export function makeStoryboardAsset(id, file) { return piecesFetch(`/${id}/short/storyboard/asset`, { method: 'POST', body: JSON.stringify({ file }) }) }
+export function placeStoryboard(id) { return piecesFetch(`/${id}/short/storyboard/place`, { method: 'POST' }) }
 
 // ── 3단계 맥 렌더 연결 ──────────────────────────────────────
 async function renderFetch(path, options = {}) {

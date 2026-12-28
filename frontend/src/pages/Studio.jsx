@@ -14,6 +14,7 @@ import {
   listMaterials, transcribeAudio,
   listRenderJobs, sendToRender, cancelRenderJob, retryRenderJob, listRenderWorkers,
   listRenderAssets, forgetRenderAsset,
+  getShortStoryboard, makeStoryboardAsset, placeStoryboard,
 } from '../services/api'
 
 const STEPS = [
@@ -234,7 +235,7 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
     if (form.short_yaml && !window.confirm('지금 대본을 지우고 연출안부터 새로 만들까요? 고친 내용은 사라집니다.')) return
     return run('대본', async () => {
       const { piece: p } = await generatePieceShort(piece.id)
-      adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 새로 만들었습니다. 맨 위 연출안과 장면별 카메라·소리를 확인해 보세요.')
+      adopt(p, ['short_yaml']); setMsg('쇼츠 대본을 새로 만들었습니다. 맨 위 연출안·콘티를 보고, 아래 그림 콘티에서 그림을 미리 확인해 보세요.')
     })
   }
 
@@ -403,12 +404,12 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
           <>
             <div style={s.h}>쇼츠 대본</div>
             <div style={s.hint}>
-              감독 스킬로 연출안을 먼저 쓰고, 그대로 9:16 대본을 씁니다. 장면마다 카메라 움직임, 강조 표시, 효과음, 음악 끄는 곳까지 들어갑니다.
-              다 고쳤으면 아래에서 맥으로 렌더를 보내세요. 집과 한의원 맥 중 먼저 확인한 쪽이 맡습니다.
+              감독 스킬로 연출안을 쓰고, 1.5~3초 숏 단위 콘티를 짠 뒤, 콘티대로 9:16 대본을 씁니다. 영상 전체가 크림색 판 하나 위에서 카메라가 날아다니는 방식입니다.
+              그림 콘티에서 그림을 미리 보고 고친 뒤 맥으로 렌더를 보내세요. 렌더가 끝나면 Claude가 화면을 점검하고, 고칠 곳이 있으면 한 번 고쳐 다시 렌더합니다.
             </div>
             <div style={s.row}>
               <button style={s.btn(true, !!busy || !(form.draft || form.blog_markdown).trim())} disabled={!!busy || !(form.draft || form.blog_markdown).trim()} onClick={makeShort}>
-                {busy === '대본' ? '연출안과 대본 쓰는 중… (2~3분)' : form.short_yaml ? '쇼츠 대본 다시 만들기' : '쇼츠 대본 만들기'}
+                {busy === '대본' ? '연출안·콘티·대본 쓰는 중… (3~4분)' : form.short_yaml ? '쇼츠 대본 다시 만들기' : '쇼츠 대본 만들기'}
               </button>
               {form.short_yaml && <button style={s.small} onClick={downloadYaml}>YAML 내려받기</button>}
               {form.short_yaml && <button style={s.small} onClick={() => copy(form.short_yaml)}>복사</button>}
@@ -425,6 +426,11 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
                 <div style={s.row}>
                   <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={() => save(['short_yaml'], '대본을 저장하고 다시 검사했습니다.')}>저장하고 검사</button>
                 </div>
+                <Storyboard
+                  piece={piece}
+                  unsaved={form.short_yaml !== (piece.short_yaml || '')}
+                  onPiece={(p) => adopt(p, ['short_yaml'])}
+                />
                 <RenderPanel
                   piece={piece}
                   unsaved={form.short_yaml !== (piece.short_yaml || '')}
@@ -504,6 +510,106 @@ function JobAssets({ jobId }) {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+// 그림 콘티: 장면 순서대로 그림·말·카드를 한눈에. 그림은 렌더 전에 미리 만들어 확인하고,
+// 마음에 안 들면 다시 만든다. 다 되면 Claude가 그림을 보고 확대할 곳·화살표 위치를 맞춘다.
+function Storyboard({ piece, unsaved, onPiece }) {
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
+  const [open, setOpen] = useState(false)
+
+  const load = useCallback(async () => {
+    setError('')
+    try { setData(await getShortStoryboard(piece.id)) } catch (e) { setError(e.message) }
+  }, [piece.id])
+  useEffect(() => { if (open) load() }, [open, load, piece.short_yaml])
+
+  const missing = (data?.assets || []).filter((a) => !a.cached)
+
+  const makeAll = async () => {
+    if (!missing.length) return
+    const cost = (missing.length * (data.costPerImageUsd || 0.06)).toFixed(2)
+    if (!window.confirm(`그림 ${missing.length}장을 새로 만듭니다(약 $${cost}). 렌더 때는 이 그림을 그대로 씁니다.`)) return
+    setError('')
+    try {
+      for (let i = 0; i < missing.length; i++) {
+        setBusy(`그림 만드는 중 ${i + 1}/${missing.length}`)
+        await makeStoryboardAsset(piece.id, missing[i].file)
+      }
+      setBusy('그림 보고 위치 맞추는 중')
+      const r = await placeStoryboard(piece.id)
+      if (r.piece) onPiece(r.piece)
+      await load()
+    } catch (e) { setError(e.message) } finally { setBusy('') }
+  }
+
+  const redo = async (a) => {
+    if (!window.confirm(`"${a.file}"을 새로 만듭니다(약 $${data.costPerImageUsd}).`)) return
+    setBusy(`${a.file} 다시 만드는 중`); setError('')
+    try {
+      await forgetRenderAsset(a.cacheKey)
+      await makeStoryboardAsset(piece.id, a.file)
+      await load()
+    } catch (e) { setError(e.message) } finally { setBusy('') }
+  }
+
+  const place = async () => {
+    setBusy('그림 보고 위치 맞추는 중'); setError('')
+    try { const r = await placeStoryboard(piece.id); if (r.piece) onPiece(r.piece); await load() } catch (e) { setError(e.message) } finally { setBusy('') }
+  }
+
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ ...s.row, justifyContent: 'space-between' }}>
+        <div style={s.h}>그림 콘티</div>
+        <button style={s.small} onClick={() => setOpen(!open)}>{open ? '닫기' : '열기'}</button>
+      </div>
+      {open && unsaved && <div style={s.warn}>대본을 고친 뒤 아직 저장하지 않았습니다. 저장해야 콘티에 반영됩니다.</div>}
+      {open && error && <div style={s.err}>⚠ {error}</div>}
+      {open && !data && !error && <div style={s.hint}>콘티를 불러오는 중입니다.</div>}
+      {open && data && (
+        <>
+          <div style={s.hint}>
+            장면 {data.shots.length}개 · 그림 {data.assets.length}장 중 {data.assets.length - missing.length}장 준비됨
+            {data.placed ? ' · 그림 보고 위치 맞춤 완료' : ''}
+          </div>
+          <div style={s.row}>
+            {missing.length > 0 && <button style={s.btn(true, !!busy)} disabled={!!busy} onClick={makeAll}>그림 {missing.length}장 미리 만들기</button>}
+            {!missing.length && data.assets.length > 0 && !data.placed && <button style={s.btn(false, !!busy)} disabled={!!busy} onClick={place}>그림 보고 위치 맞추기</button>}
+            {busy && <span style={s.hint}>{busy}…</span>}
+          </div>
+          {data.problems?.map((p) => <div key={p} style={s.warn}>{p}</div>)}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
+            {data.shots.map((sh) => {
+              const asset = sh.image ? data.assets.find((a) => a.file.toLowerCase().replace(/\.png$/, '') === String(sh.image).toLowerCase().replace(/\.png$/, '')) : null
+              return (
+                <div key={sh.n} style={{ border: '1px solid var(--border)', borderRadius: '10px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', background: 'var(--bg-hover)' }}>
+                  <div style={s.meta}>{sh.n} · {sh.start}초 · {sh.duration}초 · {sh.overview ? '전체 보기' : sh.type}</div>
+                  <div style={{ aspectRatio: '9 / 16', borderRadius: '8px', background: '#F5F0EA', border: '1px solid var(--border)', overflow: 'hidden', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '6px', textAlign: 'center' }}>
+                    {sh.cards.map((c, k) => (
+                      <div key={k} style={{ background: '#FFFDF8', borderTop: `3px solid ${c.warn ? '#C0392B' : '#C4622D'}`, borderRadius: '6px', padding: '6px', width: '90%', boxShadow: '0 2px 6px rgba(0,0,0,0.08)' }}>
+                        <div style={{ fontFamily: "'Noto Serif KR', serif", fontSize: '0.85rem', color: '#1A1A18' }}>{c.title}</div>
+                        {c.body && <div style={{ fontSize: '0.7rem', color: '#6B6860' }}>{c.body}</div>}
+                      </div>
+                    ))}
+                    {sh.imageUrl && <img src={sh.imageUrl} alt={sh.image} style={{ maxWidth: '90%', maxHeight: sh.cards.length ? '45%' : '95%', objectFit: 'contain' }} />}
+                    {sh.image && !sh.imageUrl && <span style={s.meta}>{sh.image} (아직 없음)</span>}
+                    {sh.notes.map((t) => <span key={t} style={{ fontSize: '0.72rem', background: '#FFFDF7', padding: '2px 6px', boxShadow: '0 1px 3px rgba(0,0,0,0.15)', color: '#1A1A18' }}>{t}</span>)}
+                    {sh.overview && <span style={s.meta}>지금까지 판 전체</span>}
+                    {!sh.cards.length && !sh.image && !sh.notes.length && !sh.overview && sh.title && <span style={{ fontSize: '0.8rem', color: '#1A1A18' }}>{sh.title}</span>}
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)', lineHeight: 1.4 }}>{sh.narration || <span style={s.meta}>말 없음</span>}</div>
+                  {asset?.cached && <button style={s.small} disabled={!!busy} onClick={() => redo(asset)}>그림 다시 만들기</button>}
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
     </div>
   )
 }

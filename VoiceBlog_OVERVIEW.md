@@ -213,7 +213,15 @@ VITE_SUPABASE_ANON_KEY=
 - 맥이 그림을 다 받은 뒤 `POST /api/render-worker/jobs/:id/place`를 한 번 부른다. `services/placeMarks.js`가 장면 그림을 영상 화면과 같게(9:16 가운데 꽉 채움) 자르고 0.1 눈금을 그려, 장면별 내레이션·강조 표시와 함께 Claude(강한 모델, 그림 입력)에 보내고, 돌려받은 좌표로 `focus`·`marks[].at`·`to`만 고친다.
 - 고친 대본은 `render_jobs.yaml`에 저장하고 맨 위에 `# 그림 보고 위치 맞춤` 줄을 단다(다시 하기 때 또 부르지 않음). 실패해도 렌더는 원래 대본으로 계속한다. 사용 금액은 `render_place`로 기록.
 - v0.2 대본의 image_full 장면만, 서버에 저장된 그림만 다룬다.
+- 쇼츠 대본 지시문(2026-12-27 저녁 추가): Vox식 종이 콜라주 `collage`(한 판에 컷아웃·쪽지·펜 화살표, 카메라 판 이동), 전환 `zoom`(판 속으로 뚫고 들어가 기전 그림으로), 효과음 paper·tape·pen·slide. 검사기가 콜라주 그림의 required_assets 등록·투명 여부를 확인.
 - 쇼츠 대본 지시문: 장면 8~12개·2~5초, 자막 핵심 단어 `key`, 기전 그림 장면 `diagram`(부위 이름으로 흐름·막힘·부음), 짧은 박자(`beats`, 3초 넘는 그림 장면은 렌더러가 자동으로 나눔).
+
+### 콘티 단계·그림 콘티·렌더 후 점검 (2026-12-28)
+
+- 쇼츠 대본은 Claude 세 번: ① 연출안(story-director) ② 콘티(같은 스킬 + `CONTI_RULES`: 1.5~3초 숏 표, 화면·크기·카메라·강조·소리·말·느낌) ③ 대본(`SHORT_SYSTEM`, 숏 하나 = 장면 하나). 연출안과 콘티는 대본 맨 위 `#` 주석으로 남는다.
+- 룩 고정 `look: map`: 영상 전체가 크림색 판 하나(`collage`, `board: map`, `style: plain`). 화면 전환은 프레지(카메라가 카드 사이를 날아다님, `overview`로 전체 지도), 화면 구성은 종이 콜라주(카드 `frames`, 오려 낸 그림 `items`, 쪽지, 펜 화살표). 검사기가 어두운 글자 카드·꽉 찬 그림 장면 남용, 카드 아이콘 이름을 본다.
+- 그림 콘티: `GET /api/pieces/:id/short/storyboard`(장면 순서대로 그림·말·카드), `POST …/storyboard/asset`(그림 한 장 만들기, 렌더와 같은 캐시), `POST …/storyboard/place`(그림 보고 위치 맞추기, 대본에 저장). 작업실 "그림 콘티"에서 미리 만들고, 마음에 안 드는 그림은 "그림 다시 만들기".
+- 렌더 후 점검: 맥이 `POST /api/render-worker/jobs/:id/review`로 1초 화면표(JPEG)·숫자 점검·장면 시각·대본을 보낸다. `services/frameReview.js`가 점검표로 보고, 고칠 곳이 있으면 배치·카메라 칸만 고친 대본(1회차만)을 돌려주고 맥이 한 번 다시 렌더한다. 사용 금액 `render_review`. 맥 경로만 본문 6MB까지 받는다(`index.js`).
 
 ## 글 점검 (2026-12)
 

@@ -32,7 +32,10 @@ app.use(cors({
   credentials: true,
 }));
 
-app.use(express.json());
+// 맥 작업기는 렌더 후 점검 때 화면표 그림(수백 KB)을 보내므로 그 경로만 넉넉히 받는다
+const jsonSmall = express.json();
+const jsonWorker = express.json({ limit: '6mb' });
+app.use((req, res, next) => (req.path.startsWith('/api/render-worker/') ? jsonWorker : jsonSmall)(req, res, next));
 app.use(express.urlencoded({ extended: true }));
 
 app.get('/health', (req, res) => {
