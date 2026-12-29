@@ -663,6 +663,9 @@ function RenderPanel({ piece, unsaved, saveFirst }) {
   const [error, setError] = useState('')
   const [showLog, setShowLog] = useState(null)
   const [showAssets, setShowAssets] = useState(null)
+  // 영상은 "영상 보기"를 누른 것만, 누른 때의 주소로 고정해 보여 준다.
+  // 목록을 새로 받을 때마다 서명 주소가 바뀌어 <video>가 영상을 처음부터 다시 받던 것을 막는다(Supabase 내려받기 초과).
+  const [playing, setPlaying] = useState({})
 
   const load = useCallback(async () => {
     try {
@@ -723,10 +726,17 @@ function RenderPanel({ piece, unsaved, saveFirst }) {
               </div>
             </div>
             {j.error && <div style={s.warn}>{j.error}</div>}
-            {j.status === 'done' && j.video_url && (
-              <video src={j.video_url} controls playsInline style={{ width: '100%', maxWidth: '300px', borderRadius: '8px', background: '#000' }} />
+            {j.status === 'done' && playing[j.id] && (
+              <video src={playing[j.id]} controls playsInline preload="metadata" style={{ width: '100%', maxWidth: '300px', borderRadius: '8px', background: '#000' }} />
             )}
             <div style={s.row}>
+              {j.status === 'done' && j.video_url && (
+                <button style={s.small} onClick={() => setPlaying((p) => {
+                  const next = { ...p }
+                  if (next[j.id]) delete next[j.id]; else next[j.id] = j.video_url
+                  return next
+                })}>{playing[j.id] ? '영상 닫기' : '영상 보기'}</button>
+              )}
               {j.status === 'done' && j.download_url && (
                 <a href={j.download_url} style={{ ...s.small, textDecoration: 'none' }}>MP4 내려받기</a>
               )}
