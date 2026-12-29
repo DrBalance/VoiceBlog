@@ -445,12 +445,12 @@ function PieceEditor({ piece, step, setStep, onChange, onDelete }) {
             </div>
             {shortRunning && (
               <div style={s.hint}>
-                {shortJob.stepLabel} 쓰는 중 ({shortJob.step}/{shortJob.steps}) · {Math.floor(shortSecs / 60)}분 {shortSecs % 60}초 지남. 보통 3~5분 걸립니다. 이 화면을 닫아도 서버에서 계속 만듭니다.
+                {shortJob.stepLabel} 쓰는 중 ({shortJob.step}/{shortJob.steps}) · {Math.floor(shortSecs / 60)}분 {shortSecs % 60}초 지남. 보통 3~5분, 여는 장면이나 말 빠르기를 고쳐 쓰면 1~2분 더 걸립니다. 이 화면을 닫아도 서버에서 계속 만듭니다.
               </div>
             )}
             {shortJob?.state === 'error' && (
               <div style={s.err}>
-                ⚠ {shortJob.failedStep}/{shortJob.steps} 단계({['연출안', '콘티', '대본'][shortJob.failedStep - 1]})에서 멈췄습니다: {shortJob.error}
+                ⚠ {shortJob.failedStep}단계({shortJob.failedLabel})에서 멈췄습니다: {shortJob.error}
                 {shortJob.kept?.length > 0 && <> 앞에서 쓴 {shortJob.kept.join('·')}은 남겨 두어서, 다시 누르면 거기서부터 이어 씁니다.</>}
                 {shortJob.kept?.length > 0 && <> <button style={s.small} onClick={() => makeShort(true)}>처음부터 다시</button></>}
               </div>

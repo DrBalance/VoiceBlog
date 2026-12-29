@@ -310,6 +310,10 @@ const CONTI_RULES = `
 - "왜 그런지"는 기전 그림 숏 하나(사람 실루엣 위로 흐름이 흐르다 막히는 그림)로 보여 줄 수 있습니다.
 - 어두운 글자 카드, 장면마다 다른 바탕은 쓰지 않습니다.
 
+## 여는 법과 말 빠르기 (2026-12-29)
+- **곤란한 장면부터 엽니다.** 첫 숏(늦어도 15초 안)에 문제를 겪는 사람이 그 순간 화면에 나옵니다. 예: 저녁에 양말을 벗었더니 발목에 고무줄 자국이 깊게 팬 장면. "붓기는 왜 생길까" 같은 설명이나 질문 글자로 열지 않습니다. 원리 설명은 그 장면 뒤에 짧게.
+- **말을 빽빽하게.** 공백 빼고 1초에 8~10자(잘 되는 쇼츠는 9자 안팎). 말 없는 숏은 전체 보기·의도한 멈춤 말고는 두지 않습니다.
+
 ## 숏 규칙 (팀 루니아)
 - 숏 하나 = 말 한 덩어리 = 1.5~3초(8~14음절). 한 숏에 생각 하나.
 - 숏마다 **느낌 한 단어**와 **크기 하나**: 전체(지금 이야기가 어디쯤인지, 정리), 넓게(상황·관계), 가깝게(감정·핵심 한 단어). 크기는 느낌으로 고르고, 같은 크기를 세 숏 넘게 잇지 않습니다.
@@ -421,6 +425,8 @@ required_assets:                  # image_full 장면의 그림마다 하나. �
 
 원칙:
 - 첫 장면은 독자가 겪는 장면이나 질문으로 3초 안에 멈추게 합니다. 인사·병원 이름으로 시작하지 않습니다.
+- 문제를 겪는 사람이 그 순간 보이는 장면(곤란한 장면)이 15초 안에, 되도록 첫 장면에 나옵니다. 그 장면에는 그림(image 또는 items)이 있고 \`symptom: "무엇을 겪는 장면인지 한 줄"\`을 붙입니다. 예: \`symptom: "저녁에 양말을 벗자 발목에 고무줄 자국"\`. 설명은 그 뒤에 짧게.
+- 말은 공백 빼고 1초에 8~10자로 빽빽하게 씁니다. 장면 길이(duration)는 말 글자 수 ÷ 9 안팎으로 잡고, 말 없는 장면은 전체 보기·의도한 멈춤에만 둡니다.
 - 룩은 하나로 고정합니다(look: map). 장면은 거의 모두 board: map 한 판의 collage 장면이고, 화면 전환은 판 위 카메라 이동, 화면 구성은 카드·오려 낸 그림·쪽지·펜 화살표입니다. text_punch(어두운 글자 카드)는 쓰지 않습니다. 글자로 꽂을 말은 tone: warn 카드로 씁니다.
 - image_full(그림 한 장 꽉 찬 화면)은 첫 장면 훅에만 쓸 수 있습니다(선택). 실사 그림은 영상 전체 1~3장.
 - 원리를 말하는 대목("왜 그런지")은 diagram 장면 하나로 보여 줄 수 있습니다. 판에서 들어갈 때는 transition: zoom(앞 장면이 마지막에 붙인 카드 속으로 뚫고 들어감).
@@ -514,13 +520,34 @@ function checkShortYaml(src) {
     if (full) warnings.push(`룩 고정(look: map)인데 첫 장면 말고도 꽉 찬 그림 장면(image_full)이 ${full}개 있습니다.`);
   }
   if (total && (total < 30 || total > 60)) warnings.push(`장면 길이 합이 ${total}초입니다 (권장 35~55초).`);
-  return { doc, warnings };
+  // 다시 쓸 것: 첫 15초 안의 곤란한 장면, 말 빠르기(2026-12-29, 잘 되는 쇼츠는 공백 빼고 초당 9자 안팎)
+  const rewrite = [];
+  if (scenes.length) {
+    let at = 0; let hookAt = null;
+    for (const sc of scenes) {
+      const pic = !!(sc?.image || (Array.isArray(sc?.items) && sc.items.some((it) => it?.image)) || sc?.grok_clip);
+      if (sc?.symptom && pic) { hookAt = at; break; }
+      at += typeof sc?.duration === 'number' ? sc.duration : 0;
+    }
+    if (hookAt === null) rewrite.push('첫 15초 안에 곤란한 장면(문제를 겪는 사람이 보이는 장면, symptom 표시와 그림)이 없습니다. 그 장면으로 열고 설명은 뒤로 미뤄 주세요.');
+    else if (hookAt >= 15) rewrite.push(`곤란한 장면이 ${hookAt.toFixed(1)}초에야 나옵니다. 15초 안, 되도록 첫 장면으로 당기고 설명은 뒤로 미뤄 주세요.`);
+    // 끝 화면(endcard)은 말이 없는 게 보통이라 빼고 잰다
+    const body = scenes.filter((sc) => sc?.type !== 'endcard');
+    const chars = body.reduce((n, sc) => n + String(sc?.narration || '').replace(/\s/g, '').length, 0);
+    const secs = body.reduce((n, sc) => n + (typeof sc?.duration === 'number' ? sc.duration : 0), 0);
+    if (secs > 0) {
+      const rate = chars / secs;
+      if (rate < 7) rewrite.push(`말이 공백 빼고 1초에 ${rate.toFixed(1)}자로 느슨합니다(${chars}자 / ${+secs.toFixed(1)}초, 끝 화면 빼고). 7자 이상, 잘 되는 쇼츠는 9자 안팎입니다. 장면을 줄이거나 말을 채워 주세요.`);
+    }
+  }
+  warnings.push(...rewrite);
+  return { doc, warnings, rewrite };
 }
 
 // 대본 만들기는 Claude를 세 번 부르느라 몇 분 걸린다. 한 요청으로 기다리면 중간에 연결이 끊겨도
 // 화면에 아무 표시가 없어서, 서버가 뒤에서 만들고 화면은 GET .../short/status로 진행을 묻는다.
 // 상태는 이 서버 메모리에만 둔다(서버가 다시 켜지면 사라짐). 완성본은 늘 pieces.short_yaml에 저장된다.
-const SHORT_STEPS = ['연출안', '콘티', '대본'];
+const SHORT_STEPS = ['연출안', '콘티', '대본', '고쳐 쓰기'];
 const shortJobs = new Map(); // pieceId → { state, step, startedAt, finishedAt, error, failedStep, plan, conti, userId }
 const PARTIAL_KEEP_MS = 3 * 60 * 60 * 1000;
 function shortStatus(job) {
@@ -529,7 +556,8 @@ function shortStatus(job) {
     state: job.state,
     step: job.step,
     stepLabel: SHORT_STEPS[job.step - 1] || '',
-    steps: SHORT_STEPS.length,
+    steps: job.step > 3 ? 4 : 3, // 4단계(고쳐 쓰기)는 여는 장면·말 빠르기 검사에 걸릴 때만
+    failedLabel: job.failedStep ? SHORT_STEPS[job.failedStep - 1] : null,
     startedAt: job.startedAt,
     finishedAt: job.finishedAt || null,
     error: job.error || null,
@@ -544,10 +572,10 @@ async function runShortJob(job, ctx, material) {
   const step = async (n, fn) => {
     job.step = n;
     const s0 = Date.now();
-    console.log(`${tag} ${n}/3 ${SHORT_STEPS[n - 1]} 시작`);
+    console.log(`${tag} ${n}단계 ${SHORT_STEPS[n - 1]} 시작`);
     try {
       const out = await fn();
-      console.log(`${tag} ${n}/3 ${SHORT_STEPS[n - 1]} 끝 ${((Date.now() - s0) / 1000).toFixed(0)}초`);
+      console.log(`${tag} ${n}단계 ${SHORT_STEPS[n - 1]} 끝 ${((Date.now() - s0) / 1000).toFixed(0)}초`);
       return out;
     } catch (err) {
       err.failedStep = n;
@@ -604,10 +632,42 @@ ${job.conti}
 ${material}`,
     })).text);
 
-    const body = stripPlanComments(extractYaml(text));
+    let body = stripPlanComments(extractYaml(text));
     if (!body.trim()) { const e = new Error('대본(YAML)이 비어 있습니다.'); e.failedStep = 3; throw e; }
-    const src = `${planAsComments(job.plan, job.conti)}\n${body}`;
-    const { warnings } = checkShortYaml(src);
+    let src = `${planAsComments(job.plan, job.conti)}\n${body}`;
+    let { warnings, rewrite } = checkShortYaml(src);
+    // ④ 고쳐 쓰기: 곤란한 장면이 15초 안에 없거나 말이 느슨하면 한 번만 다시 쓴다
+    if (rewrite && rewrite.length) {
+      console.log(`${tag} 고쳐 쓸 것: ${rewrite.join(' / ')}`);
+      // 고쳐 쓰기가 실패해도 앞에서 쓴 대본은 저장한다(검사 경고가 함께 남음)
+      const fixed = await step(4, async () => (await generateText({
+        tier: 'strong',
+        feature: 'studio_short_fix',
+        userId: ctx.user.id,
+        maxTokens: 16000,
+        system: SHORT_SYSTEM,
+        prompt: `아래 쇼츠 대본을 고쳐 주세요. 고칠 것만 고치고 나머지(그림 파일, 판 자리, 카드)는 되도록 그대로 둡니다. 대본(YAML)만 씁니다.
+
+[고칠 것]
+${rewrite.map((r) => `- ${r}`).join('\n')}
+
+[고치는 법]
+- 곤란한 장면(문제를 겪는 사람이 그 순간 보이는 장면, 그림과 symptom 표시)을 첫 장면으로 옮기고, 원리 설명은 그 뒤로 짧게 미룹니다.
+- 말은 공백 빼고 1초에 8~10자가 되게 채우거나, 장면 길이(duration)를 말 글자 수 ÷ 9 안팎으로 줄입니다. 원고에 없는 효과·약속은 넣지 않습니다.
+
+[지금 대본]
+${body}
+
+[콘티]
+${job.conti}`,
+      })).text).catch((err) => { console.error(`${tag} 4단계 고쳐 쓰기 실패, 고치기 전 대본을 저장: ${String(err.message || err).slice(0, 300)}`); return ''; });
+      const fixedBody = stripPlanComments(extractYaml(fixed));
+      if (fixedBody.trim()) {
+        const fixedSrc = `${planAsComments(job.plan, job.conti)}\n${fixedBody}`;
+        const again = checkShortYaml(fixedSrc);
+        if (again.doc) { body = fixedBody; src = fixedSrc; warnings = again.warnings; }
+      }
+    }
     const p = await loadPiece(ctx);
     await savePiece(ctx, { short_yaml: src, short_warnings: warnings, stage: advance(p.stage, 'short') });
     job.state = 'done';
@@ -619,7 +679,7 @@ ${material}`,
     job.failedStep = err.failedStep || job.step;
     job.error = String(err.message || err).slice(0, 400);
     job.finishedAt = new Date().toISOString();
-    console.error(`${tag} ${job.failedStep}/3 ${SHORT_STEPS[job.failedStep - 1] || ''} 실패: ${job.error}`);
+    console.error(`${tag} ${job.failedStep}단계 ${SHORT_STEPS[job.failedStep - 1] || ''} 실패: ${job.error}`);
     if (err.stack) console.error(err.stack);
   }
 }
